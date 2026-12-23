@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -12,7 +11,7 @@ import { findGroups } from "../src/detect.js";
 import { renderHtml } from "../src/html.js";
 import { parseCsv, parseInput, readTable } from "../src/input.js";
 import { email, ip, phone, phoneBook } from "../src/normalize.js";
-import { isIPv4, isIPv6, sha256 } from "../src/platform.js";
+import { isIPv4, isIPv6 } from "../src/platform.js";
 import { renderText } from "../src/report.js";
 
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
@@ -57,8 +56,7 @@ it("matches a phone number written with and without its country", () => {
   assert.equal(phoneBook(["+44 7911 123456", "+49 7911 123456"])("07911 123456"), "07911123456");
 });
 
-it("agrees with Node's own hashing and IP checks", () => {
-  for (const text of ["", "abc", "ß李", "a".repeat(55), "a".repeat(56), "a".repeat(64), "b".repeat(1000)]) assert.equal(sha256(text), createHash("sha256").update(text).digest("hex"), text);
+it("agrees with Node's own IP checks", () => {
   for (const s of ["8.8.8.8", "256.1.1.1", "1.2.3", "1.2.3.4.", "1.2.3.4.5", "01.2.3.4", "", "::", "::1", "1::2::3", "2001:db8::1", "2001:db8:1:2:3:4:5:6", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "::ffff:8.8.8.8", "1:2:3:4:5:6:1.2.3.4", "g::1", ":1", "1:", ":::", "12345::", "fe80::1", "1:2:3:4:5:6:7::"]) {
     assert.equal(isIPv4(s), net.isIPv4(s), `v4 ${s}`);
     assert.equal(isIPv6(s), net.isIPv6(s), `v6 ${s}`);

@@ -58,6 +58,10 @@ async function show(notes: string[]): Promise<void> {
   $("result").hidden = false;
   say("");
   scrollTo(0, 0);
+  // The button that was pressed is gone, so a keyboard or screen reader needs a new place to start
+  const heading = $("report").querySelector("h1")!;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
 }
 
 type Dropped = { file: File; path: string };

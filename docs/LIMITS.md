@@ -20,10 +20,12 @@ cantfool finds connections between applications. It can't tell you what a connec
 |---|---|
 | Staffing agency submits several people | Limited. Strong if it applies for all of them from one device. Add the agency with `--ignore` |
 | Partners or housemates with different surnames | Limited. Two people working together with fresh resumes look the same, so they are limited too |
-| Three or more housemates with different surnames who share a phone and a device | Strong |
-| Shared computer in a library or shelter | Limited |
-| Classmates with the same project | Usually not flagged. Occasionally strong if they also share a network |
-| Someone whose resume was stolen | Limited, inside a strong group. They are a victim, not a member |
+| Three or more housemates with different surnames who share a phone and a device | Strong. So are four or more relatives |
+| Partners or housemates who also name the same reference | Strong |
+| One person who applied under two names, for example before and after a marriage | Limited or strong, like two people |
+| Shared computer in a library or shelter | Limited. Strong for people who also name the same reference, such as one caseworker |
+| Classmates with the same project | Usually not flagged. Occasionally strong if they also share a network or two references |
+| Someone whose resume was stolen | Usually limited, inside a strong group. Strong if they also share a network or a reference with that group. They are a victim, not a member |
 | People who share a device because they can't afford their own | Limited. This affects poorer applicants more |
 
 Three rules need extra care:

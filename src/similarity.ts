@@ -41,7 +41,7 @@ const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Scrip
  * Split a resume into statements. Short ones, such as headings, are left out.
  */
 export function readResume(text: string, name: string): Resume {
-  const resume = text.slice(0, MAX_CHARS);
+  const resume = text.slice(0, MAX_CHARS).replace(/\p{Cf}/gu, "");
   const wrapped = /\p{Lu}/u.test(resume) ? /([\p{Ll},])[ \t]*\r?\n[ \t]*(?=\p{Ll})/gu : /(?!)/g;
   const own = new Set(nameTokens(name));
   const statements = resume

@@ -4,7 +4,7 @@ import { isIPv4, isIPv6 } from "./platform.js";
 const LATIN: Record<string, string> = { ł: "l", ø: "o", đ: "d", ð: "d", þ: "th", ß: "ss", æ: "ae", œ: "oe", ı: "i" };
 
 /** Applicants control these fields. No real one is longer than this. */
-const limit = (text: string) => text.slice(0, 500);
+const limit = (text: string) => String(text).slice(0, 500);
 
 /** Lowercase, strip Latin accents, keep every other script intact. */
 export function fold(text: string): string {
@@ -33,6 +33,8 @@ function script(name: string): string {
   }
   return "other";
 }
+
+export const otherScript = (a: string, b: string): boolean => /\p{L}/u.test(a) && /\p{L}/u.test(b) && script(a) !== script(b);
 
 /**
  * Could these be one person? "unknown" means the names are in different
@@ -86,15 +88,16 @@ const VIETNAMESE = new Set("nguyen tran le pham hoang huynh phan vu vo dang bui 
  * cultures, so this can be more than one, and it can miss (see LIMITS.md).
  */
 export function surnames(name: string, given?: string): Set<string> {
-  const own = given ? nameTokens(given).join(" ") : "";
+  // Петров and Петрова
+  const masculine = (family: string) => family.replace(/(?<=[ое]в|ин)а$/, "");
+  const own = given ? masculine(nameTokens(given).join(" ")) : "";
   if (own) return new Set([own]);
   const [family, ...after] = bareName(limit(name)).split(",");
   if (after.length && nameTokens(family!).length) return new Set([nameTokens(family!).join(" ")]);
   const tokens = nameTokens(name);
   if (!tokens.length) return new Set();
   if (CJK.test(name)) return new Set(tokens.length > 1 ? [tokens[0]!, tokens.at(-1)!] : [[...tokens[0]!][0]!]);
-  // Петров and Петрова
-  const out = new Set([tokens.at(-1)!.replace(/(?<=[ое]в|ин)а$/, "")]);
+  const out = new Set([masculine(tokens.at(-1)!)]);
   if (VIETNAMESE.has(tokens[0]!)) out.add(tokens[0]!);
   return out;
 }
@@ -103,7 +106,9 @@ const JUNK = new Set(["", "na", "none", "null", "undefined", "unknown", "nil", "
 const isJunk = (value: string) => JUNK.has(value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
 
 export function email(raw: string | undefined): string | null {
-  const value = limit(raw ?? "").trim().toLowerCase();
+  const text = limit(raw ?? "").replace(/\p{Cf}/gu, "");
+  // "Ada Vance <ada@example.com>", or the end of a sentence
+  const value = (text.match(/<([^<>]+@[^<>]+)>/)?.[1] ?? text).trim().toLowerCase().replace(/\.+$/, "");
   const at = value.lastIndexOf("@");
   if (at < 1 || !value.slice(at + 1).includes(".")) return null;
   let local = value.slice(0, at).split("+")[0]!;
@@ -166,9 +171,12 @@ export function ip(raw: string | undefined): string | null {
   return all.slice(0, 4).map((h) => h.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
+/** A type of device, a browser, an object or a number that Excel shortened. Strangers share these. */
+const NOT_A_DEVICE = /^(?:(?:desktop|mobile|phone|tablet|laptop|computer|pc|iphone|ipad|android|windows|mac|macos|macbook|macintosh|linux|chrome|safari|firefox|edge|true|false)(?: ?(?:pro|air|\d[\d.]*(?![\d.])))*|mozilla\/.*|\[object object\]|\d(?:\.\d+)?E\+\d+)$/is;
+
 export function device(raw: string | undefined): string | null {
   const value = raw?.trim() ?? "";
-  return isJunk(value) || value.length < 4 || /^[0\W_]+$/.test(value) ? null : value;
+  return isJunk(value) || NOT_A_DEVICE.test(value.slice(0, 100)) || value.length < 4 || /^[0\W_]+$/.test(value) ? null : value;
 }
 
 const DEFAULT_AUTHORS =
@@ -180,7 +188,7 @@ export function author(raw: string | undefined): string | null {
 }
 
 /** "Available upon request" and the like. Shared by millions, so never evidence. */
-const NOT_A_REFERENCE = /\b(available|request|requested|provided?|furnish(ed)?|supplied|supply|applicable|none|object)\b/;
+const NOT_A_REFERENCE = /\b(available|request|requested|provided?|furnish(ed)?|supplied|supply|applicable|none|object)\b|^(?:(?:please|see|refer|to|in|on|per|the|my|attached) )*(?:resume|cv|attached|attachment)$/;
 
 export function reference(input: string): string | null {
   const raw = limit(input);

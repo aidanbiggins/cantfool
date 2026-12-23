@@ -106,7 +106,7 @@ Other rules protect people who did nothing wrong:
 - Wording that appears in many resumes, such as a template, loses weight.
 - Up to three people who seem to have the same family name are treated as relatives when they share a phone or laptop, unless they also share a resume.
 - One person applying twice is one person, also when they write "Sam" once and "Samuel, MBA" the next time. Names are compared in any script.
-- When a ring copies a stranger's resume, the stranger stays in the limited tier.
+- When a ring copies a stranger's resume, the stranger stays in the limited tier, also when they share a laptop with someone at home. If they share a network or a reference with the ring too, they can end up strong.
 
 All of it is in [`src/detect.ts`](src/detect.ts).
 
@@ -135,9 +135,9 @@ It connected 46 of them, in 22 small groups, all as limited evidence. The matchi
 
 ### What has and hasn't been tested
 
-Tested: the automated tests on Linux, macOS and Windows with Node 22, 24 and 26, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. No file was saved by Word itself. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
+Tested: the automated tests on Linux, macOS and Windows with Node 22, 24 and 26, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. It was also run on public test files from other projects: 469 Word files, 308 of them saved by Word itself, and 1,876 PDFs, many of them made to break PDF readers. For 453 of the Word files it found what macOS finds. Only 15 PDFs saved by Word had enough text to compare, and those matched. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
 
-Not tested: a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took about 30 seconds and up to 1.4 GB of memory.
+Not tested: a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took 30 to 40 seconds and up to 1.4 GB of memory.
 
 ## Before you use this on real people
 

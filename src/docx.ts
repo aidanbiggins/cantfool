@@ -9,8 +9,11 @@ const MAX_HEADERS = 6;
 export async function readDocx(data: Uint8Array): Promise<ResumeText> {
   const parts = zipEntries(data);
   const read = async (name: string) => (await parts.get(name)?.()) ?? "";
+  // Word on the web can call the main part document2.xml
+  const main = (await read("_rels/.rels")).match(/<Relationship\b[^>]*\/officeDocument"[^>]*>/)?.[0].match(/\bTarget="\/?([^"]+)"/)?.[1];
+  const body = main && parts.has(main) ? main : "word/document.xml";
   // Contact details are often in the page header
-  const pages = [...parts.keys()].filter((n) => /^word\/header\d*\.xml$/.test(n)).sort().slice(0, MAX_HEADERS).concat("word/document.xml");
+  const pages = [...parts.keys()].filter((n) => /^word\/header\d*\.xml$/.test(n)).sort().slice(0, MAX_HEADERS).concat(body);
   const text: string[] = [];
   for (const page of pages) text.push(xmlText(await read(page)));
   const author = decode((await read("docProps/core.xml")).match(/<dc:creator>([^<]{1,300})</)?.[1] ?? "").trim();

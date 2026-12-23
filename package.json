@@ -1,6 +1,6 @@
 {
   "name": "cantfool",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Explainable detector for coordinated fake job applicants. Runs on your machine, no accounts or API keys.",
   "license": "MIT",
   "homepage": "https://aidanbiggins.github.io/cantfool/",

@@ -34,6 +34,8 @@ export async function readDocument(source: Source, readPdf: PdfReader): Promise<
     }
   } else throw new Error(type === ".doc" ? "old Word files are not supported, save them as .docx" : `${type || "nameless"} files are not supported`);
   if (found.text.replace(/\s/g, "").length < MIN_CHARS) throw new Error("has almost no text, so it may be a scan");
+  // Some fonts don't say which letters they draw, so the text comes out as control characters
+  if ((found.text.match(/[\0-\x08\x0e-\x1f\ufffd\ue000-\uf8ff]/g)?.length ?? 0) > found.text.length / 5) throw new Error("its text is stored in a way that can't be read");
   return found;
 }
 export class TimeoutError extends Error {}

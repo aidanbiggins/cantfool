@@ -58,11 +58,14 @@ function toApplicant(row: Fields): Row {
   const all = (field: string) => COLUMNS[field]!.flatMap((k) => Object.entries(row).filter(([h]) => columnKey(h) === k).map(([, v]) => v))
     .filter((v) => v !== undefined && v !== null && String(v).trim() !== "");
   const raw = (field: string) => all(field)[0];
-  const text = (field: string) => { const v = raw(field); return v === undefined ? undefined : String(v); };
-  const name = text("name") ?? [text("first"), text("last")].filter(Boolean).join(" ");
+  const text = (field: string) => { const v = raw(field); return v === undefined || typeof v === "object" ? undefined : String(v); };
+  const whole = text("name"), last = text("last");
+  // Some exports have the columns "Name" and "Surname"
+  const first = text("first") ?? (whole && last && !/\s/.test(whole.trim()) && !whole.includes(last) ? whole : undefined);
+  const name = whole && whole !== first ? whole : [first, last].filter(Boolean).join(" ");
   const refs = all("references").flatMap((v) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[;|\n]/) : [v])).map(referenceText).filter(Boolean);
   return {
-    id: text("id") ?? "", name, surname: text("last"),
+    id: text("id") ?? "", name, surname: last,
     email: text("email"), phone: text("phone"), resume: text("resume"), resumeAuthor: text("resumeAuthor"),
     ip: text("ip"), device: text("device"),
     ...(text("resumeFile") ? { resumeFile: text("resumeFile") } : {}),
@@ -77,12 +80,19 @@ export const parseInput = (text: string): Row[] => readTable(text).people;
 export function readTable(text: string): { people: Row[]; unused: string[] } {
   const start = text.replace(/^\uFEFF/, "").trimStart();
   let rows: Fields[];
-  if (start.startsWith("[")) rows = JSON.parse(start) as Fields[];
-  else if (start.startsWith("{")) rows = start.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as Fields);
+  if (/^[[{]/.test(start)) {
+    try {
+      rows = (start.startsWith("[") ? JSON.parse(start) : start.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l))) as Fields[];
+    } catch {
+      throw new Error("This JSON can't be read. It should be a list of applicants, [{…}, {…}], or one applicant per line.");
+    }
+  }
   else {
     const [header, ...body] = parseCsv(text);
     if (!header) return { people: [], unused: [] };
-    rows = body.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ""])));
+    // The same header twice would keep only the last column
+    const names = header.map((h, i) => { const before = header.slice(0, i).filter((x) => x === h).length; return before ? `${h} ${before + 1}` : h; });
+    rows = body.map((r) => Object.fromEntries(names.map((h, i) => [h, r[i] ?? ""])));
   }
   const people = rows.map((row, i) => {
     if (typeof row !== "object" || row === null || Array.isArray(row)) throw new Error(`Applicant ${i + 1} is not an object.`);
@@ -100,7 +110,10 @@ export function readTable(text: string): { people: Row[]; unused: string[] } {
     p.id = id;
   });
   const known = new Set(Object.values(COLUMNS).flat());
-  const unused = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((h) => h.trim() && !known.has(columnKey(h)));
+  // With "phone" and "mobile", one of them is used. Say so if the other has something else.
+  const second = (h: string) => (["email", "phone"] as const).some((f) => COLUMNS[f]!.includes(columnKey(h)) &&
+    rows.some((r, i) => String(r[h] ?? "").trim() && String(r[h]) !== people[i]![f]));
+  const unused = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((h) => h.trim() && (!known.has(columnKey(h)) || second(h)));
   return { people, unused };
 }
 

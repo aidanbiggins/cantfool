@@ -57,6 +57,29 @@ describe("resume files", () => {
     assert.match(text, /^ada@example\.com\nBox\n\nAda Vance\nLed R&D at .*\nCafé volunteer\n$/);
   });
 
+  it("reads Word files whose main part has another name", async () => {
+    const file = join(temp(), "a.docx"), text = "Ada Vance\n" + "Rebuilt the billing service so invoices finish before midnight every single day, including holidays";
+    const { "word/document.xml": main, ...rest } = { "word/document.xml": `<w:document><w:body>${text.split("\n").map(paragraph).join("")}</w:body></w:document>` };
+    writeFileSync(file, zip({ ...rest, "word/document2.xml": main,
+      "_rels/.rels": `<Relationships><Relationship Id="1" Type="http://x/extended-properties" Target="docProps/app.xml"/><Relationship Target="/word/document2.xml" Type="http://x/relationships/officeDocument"/></Relationships>` }));
+    assert.match((await readResumeFile(file)).text, /^Ada Vance\nRebuilt/);
+  });
+
+  it("reads what was typed into a PDF form", async () => {
+    const file = join(temp(), "form.pdf");
+    writeFileSync(file, pdf(["Application form", "Name, email and a few words about the work that you are proud of, please"], "")
+      .replace("/Contents 4 0 R", "/Annots[<</Type/Annot/Subtype/Widget/FT/Tx/T(e)/V(ada@example.com)/Rect[0 0 9 9]>><</Type/Annot/Subtype/Widget/FT/Tx/Ff 8192/T(p)/V(hunter2)/Rect[0 0 9 9]>>]/Contents 4 0 R"), "latin1");
+    const { text } = await readResumeFile(file);
+    assert.match(text, /ada@example\.com/);
+    assert.doesNotMatch(text, /hunter2/);
+  });
+
+  it("says when the text of a file can't be read", async () => {
+    const file = join(temp(), "a.txt");
+    writeFileSync(file, "\u0003\u0004ab\u0015".repeat(60));
+    await assert.rejects(readResumeFile(file), /stored in a way/);
+  });
+
   it("reads PDF files", async () => {
     const file = join(temp(), "a b.pdf");
     writeFileSync(file, pdf(["Ada Vance", "ada@example.com (415) 555-0142", "Rebuilt the billing service so invoices finish before midnight every day"], "Gita Nash"), "latin1");

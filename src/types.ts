@@ -40,7 +40,7 @@ export interface Evidence {
   points: number;
   /** Masked value, safe to print. */
   detail: string;
-  /** Hash that identifies the shared value. Not for display. */
+  /** Identifies the shared value within one result. Another run can number it differently. */
   key: string;
   /** Applicant IDs this evidence connects. */
   applicants: string[];

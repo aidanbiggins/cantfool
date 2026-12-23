@@ -1,5 +1,21 @@
 # Changes
 
+## 0.2.1
+
+The benchmark results are the same as in 0.2.0.
+
+- Word files saved by Word on the web are read. Some store their text under another name and looked empty.
+- Text typed into PDF form fields is read.
+- **Fewer innocent people marked strong.** Someone whose resume was copied, and who shares a laptop with a person outside the ring, is now limited. So is one person who applied twice. 李明 and Li Ming with one email are never linked, as the documentation promised.
+- "Desktop", a browser name or a number that Excel shortened no longer counts as a shared device, and "See resume" no longer counts as a shared reference.
+- `--ignore` accepts a phone number in either format.
+- `--json` no longer contains a code from which a hidden phone number could be worked out.
+- The columns `Name` and `Surname` are read together, and a second email or phone column that isn't used is listed.
+- Invisible characters don't hide a copied resume, and `Ada <ada@example.com>` is the same address as `ada@example.com`.
+- A hostile PDF can't freeze the web page. The page works better with a keyboard and a screen reader, and the lines in the graph are easier to see.
+- [LIMITS.md](https://github.com/aidanbiggins/cantfool/blob/main/docs/LIMITS.md) names more situations in which innocent people are flagged.
+- A PDF whose font scrambles its text is now listed as unreadable instead of being compared.
+
 ## 0.2.0
 
 - **A web page.** Drop in resumes or a spreadsheet at [aidanbiggins.github.io/cantfool](https://aidanbiggins.github.io/cantfool/). Files are read in the browser and not uploaded.

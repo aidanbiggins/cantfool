@@ -22,7 +22,7 @@ export function headline(g: Group): string {
   const strong = g.members.filter((m) => m.strength === "strong").length;
   if (g.strength === "strong") {
     const rest = g.members.length - strong;
-    return `${strong} applicants tied together by independent evidence${rest ? `, ${rest} more by a single kind` : ""}`;
+    return `${strong} applicants tied together by independent evidence${rest ? `, ${rest} more by limited evidence` : ""}`;
   }
   return `${g.members.length} applicants connected by limited evidence`;
 }

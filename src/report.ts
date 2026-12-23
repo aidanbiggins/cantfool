@@ -24,7 +24,7 @@ function groupText(g: Group, c: ReturnType<typeof paint>): string {
   out.push(`  ${" ".repeat(width)}  ${c(2, evidence.map((_, i) => col(i)).join(" "))}`);
   for (const m of g.members.slice(0, 30)) {
     const dots = evidence.map((e) => (e.applicants.includes(m.id) ? "●" : c(2, "·"))).join(" ");
-    out.push(`  ${m.name.padEnd(width)}  ${dots}  ${c(2, clean(m.id))}${m.strength === "limited" && g.strength === "strong" ? c(33, "  one kind of evidence only") : ""}`);
+    out.push(`  ${m.name.padEnd(width)}  ${dots}  ${c(2, clean(m.id))}${m.strength === "limited" && g.strength === "strong" ? c(33, "  limited evidence") : ""}`);
   }
   if (g.members.length > 30) out.push(c(2, `  … and ${g.members.length - 30} more`));
   out.push("");

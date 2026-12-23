@@ -5,14 +5,14 @@ import { FAMILY, type Family, type Group, type Result } from "./types.js";
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const FAMILIES: Family[] = ["contact", "connection", "document", "reference"];
 
-export const STYLE = `:root{color-scheme:light dark;--page:#f9f9f9;--card:#fff;--ink:#191919;--muted:#666;--line:#e7e7e7;--contact:#257de0;--connection:#f47230;--document:#00b894;--reference:#f2a600}
+export const STYLE = `:root{color-scheme:light dark;--page:#f9f9f9;--card:#fff;--ink:#191919;--muted:#666;--line:#e7e7e7;--contact:#257de0;--connection:#d4571b;--document:#008f73;--reference:#a87400}
 @media(prefers-color-scheme:dark){:root{--page:#0b0b0b;--card:#191919;--ink:#efefef;--muted:#9c9c9c;--line:#303030;--contact:#338ced;--connection:#e76624;--document:#00a888;--reference:#d28e05}}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:860px;margin:auto;padding:40px 16px 80px}
 h1{font-size:30px;line-height:1.2;margin:0 0 8px}h2{font-size:20px;margin:48px 0 4px}h3{font-size:17px;margin:0 0 12px}h4{font-size:15px;margin:20px 0 4px}p{margin:0 0 12px;max-width:65ch}
 section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}.muted{color:var(--muted);fill:var(--muted)}
 .scroll{overflow-x:auto}.narrow{list-style:none;padding:0;font-size:14px}.narrow li{padding:8px 0;border-top:1px solid var(--line)}.narrow i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
 @media(min-width:760px){.narrow{display:none}}@media(max-width:759px){.wide{display:none}h1{font-size:26px}}svg{display:block;max-width:none}svg text{font-size:13px;fill:var(--ink)}svg text.muted,svg .muted{font-size:12px;fill:var(--muted)}
-svg .edge{fill:none;stroke-width:2;opacity:.55}.edge.contact{stroke:var(--contact)}.edge.connection{stroke:var(--connection)}.edge.document{stroke:var(--document)}.edge.reference{stroke:var(--reference)}
+svg .edge{fill:none;stroke-width:2;opacity:.85}.edge.contact{stroke:var(--contact)}.edge.connection{stroke:var(--connection)}.edge.document{stroke:var(--document)}.edge.reference{stroke:var(--reference)}
 .contact{fill:var(--contact);background:var(--contact)}.connection{fill:var(--connection);background:var(--connection)}.document{fill:var(--document);background:var(--document)}.reference{fill:var(--reference);background:var(--reference)}
 .person{fill:var(--ink)}.person.limited{fill:var(--card);stroke:var(--ink);stroke-width:2}.node{cursor:default;outline:none}.node:focus-visible text{text-decoration:underline}
 svg.active .edge{opacity:.07}svg.active .node{opacity:.3}svg.active .on.edge{opacity:1}svg.active .on.node{opacity:1}
@@ -42,10 +42,10 @@ function graph(g: Group): string {
   });
   const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
   const nodes = people.map((m, i) =>
-    `<g class="node" data-p="p${i}" tabindex="0"><title>${esc(m.name)}, ${esc(m.id)}: ${m.strength} evidence</title><rect x="0" y="${(y(i, people.length) - rowP / 2).toFixed(1)}" width="${px + 14}" height="${rowP}" fill="transparent"/><text x="${px - 14}" y="${(y(i, people.length) + 4).toFixed(1)}" text-anchor="end">${esc(cut(m.name, 22))} <tspan class="muted">${esc(shortId(m.id))}</tspan></text><circle class="person ${m.strength}" cx="${px}" cy="${y(i, people.length).toFixed(1)}" r="6"/></g>`);
+    `<g class="node" data-p="p${i}" tabindex="0" role="img"><title>${esc(m.name)}, ${esc(m.id)}: ${m.strength} evidence</title><rect x="0" y="${(y(i, people.length) - rowP / 2).toFixed(1)}" width="${px + 14}" height="${rowP}" fill="transparent"/><text x="${px - 14}" y="${(y(i, people.length) + 4).toFixed(1)}" text-anchor="end">${esc(cut(m.name, 22))} <tspan class="muted">${esc(shortId(m.id))}</tspan></text><circle class="person ${m.strength}" cx="${px}" cy="${y(i, people.length).toFixed(1)}" r="6"/></g>`);
   const hubs = evidence.map((e, j) => {
     const cy = y(j, evidence.length);
-    return `<g class="node" data-e="e${j}" tabindex="0"><title>${esc(label(e))}: ${esc(e.detail)}, ${e.applicants.length} applicants</title><rect x="${ex - 14}" y="${(cy - rowE / 2).toFixed(1)}" width="254" height="${rowE}" fill="transparent"/><rect class="hub ${FAMILY[e.kind]}" x="${ex - 7}" y="${(cy - 7).toFixed(1)}" width="14" height="14" rx="4"/><text x="${ex + 16}" y="${(cy - 2).toFixed(1)}">${esc(label(e))}</text><text class="muted" x="${ex + 16}" y="${(cy + 14).toFixed(1)}">${esc(cut(e.detail, 24))}, ${e.applicants.length} people</text></g>`;
+    return `<g class="node" data-e="e${j}" tabindex="0" role="img"><title>${esc(label(e))}: ${esc(e.detail)}, ${e.applicants.length} applicants</title><rect x="${ex - 14}" y="${(cy - rowE / 2).toFixed(1)}" width="254" height="${rowE}" fill="transparent"/><rect class="hub ${FAMILY[e.kind]}" x="${ex - 7}" y="${(cy - 7).toFixed(1)}" width="14" height="14" rx="4"/><text x="${ex + 16}" y="${(cy - 2).toFixed(1)}">${esc(label(e))}</text><text class="muted" x="${ex + 16}" y="${(cy + 14).toFixed(1)}">${esc(cut(e.detail, 24))}, ${e.applicants.length} people</text></g>`;
   });
   return `<div class="scroll wide"><svg viewBox="0 0 780 ${height}" width="780" role="group" aria-label="Which applicants share which evidence">${edges.join("")}${nodes.join("")}${hubs.join("")}</svg></div>`;
 }
@@ -57,7 +57,7 @@ function section(g: Group): string {
   const rows = g.members.map((m) =>
     `<tr><td>${esc(m.name)}</td><td>${esc(m.id)}</td><td>${m.strength === "strong" ? "Strong" : "Limited"}</td><td>${esc(g.evidence.filter((e) => e.applicants.includes(m.id)).map((e) => `${label(e).toLowerCase()} (${e.detail})`).join(", "))}</td></tr>`).join("");
   return `<section><h3>${esc(g.id)}. ${esc(headline(g))}</h3>
-<ul class="legend">${used.map((f) => `<li><i class="${f}"></i>${FAMILY_LABEL[f]}</li>`).join("")}${g.members.some((m) => m.strength === "limited") && g.strength === "strong" ? `<li><b class="ring"></b>Tied in by one kind of evidence only</li>` : ""}</ul>
+<ul class="legend">${used.map((f) => `<li><i class="${f}"></i>${FAMILY_LABEL[f]}</li>`).join("")}${g.members.some((m) => m.strength === "limited") && g.strength === "strong" ? `<li><b class="ring"></b>Tied in by limited evidence</li>` : ""}</ul>
 ${graph(g)}<ul class="narrow">${g.evidence.slice(0, DRAWN).map((e) => `<li><i class="${FAMILY[e.kind]}"></i><b>${esc(label(e))}</b> <span class="muted">${esc(e.detail)}</span><br>${esc(g.members.filter((m) => e.applicants.includes(m.id)).slice(0, 12).map((m) => m.name).join(", "))}${e.applicants.length > 12 ? ` and ${e.applicants.length - 12} more` : ""}</li>`).join("")}</ul>
 ${g.evidence.length > DRAWN ? `<p class="muted">${g.evidence.length - DRAWN} more pieces of evidence are in the table below.</p>` : ""}${quotes}
 <h4>Rule out first</h4><ul>${g.consider.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>

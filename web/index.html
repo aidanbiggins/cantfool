@@ -8,6 +8,13 @@
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Find job applicants who are secretly the same operation, and see exactly why. Your files stay in your browser.">
 <title>cantfool: compare job applicants in your browser</title>
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aidanbiggins.github.io/cantfool/">
+<meta property="og:title" content="cantfool: which applicants are secretly one operation?">
+<meta property="og:description" content="Drop in resumes and see who is connected, and why. Free and open source. Files never leave your computer.">
+<meta property="og:image" content="https://aidanbiggins.github.io/cantfool/card.png">
+<meta property="og:image:alt" content="Six applicants, linked by matching resumes, shared devices, a phone number and a reference">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -39,7 +46,7 @@
     <section>
       <h3>Do they share something for a good reason?</h3>
       <p class="muted">For example an agency's phone number, an email domain or an office network. One per line.</p>
-      <textarea id="ignore" rows="3" aria-label="Values to ignore" placeholder="agency.example&#10;+1 415 555 0142"></textarea>
+      <textarea id="ignore" autocomplete="off" rows="3" aria-label="Values to ignore" placeholder="agency.example&#10;+1 415 555 0142"></textarea>
       <button id="recheck">Check again without these</button>
     </section>
   </div>

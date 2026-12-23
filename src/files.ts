@@ -54,7 +54,11 @@ export async function readFolder(folder: string, progress?: (done: number, of: n
     .map((f) => relative(folder, join(f.parentPath, f.name)))
     .filter((f) => !f.split(/[\\/]/).some((part) => part.startsWith(".")))
     .sort();
-  return withPdfReader((read) => readResumes(files.map((f) => source(join(folder, f), f)), read, (done) => progress?.(done, files.length)));
+  const found = await withPdfReader((read) => readResumes(files.map((f) => source(join(folder, f), f)), read, (done) => progress?.(done, files.length)));
+  // A link can point anywhere, so it isn't followed
+  const links = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isSymbolicLink() && !f.name.startsWith("."));
+  found.unread.push(...links.map((f) => ({ file: relative(folder, join(f.parentPath, f.name)), reason: "links to other places are not followed" })));
+  return found;
 }
 
 /** Fill in resumes that a spreadsheet refers to by file name. */

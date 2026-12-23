@@ -1,5 +1,4 @@
 import * as norm from "./normalize.js";
-import { sha256 } from "./platform.js";
 import { findCopies, isUsable, readResume } from "./similarity.js";
 import {
   FAMILY,
@@ -37,8 +36,6 @@ export const CROWD = 10;
 const DENSE = 60;
 const ANCHORS = 20;
 
-const hash = (value: string) => sha256(value).slice(0, 12);
-
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) list.push(value);
@@ -75,10 +72,14 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     const value = raw.trim().toLowerCase().replace(/^@/, "");
     for (const v of [value, norm.email(value), norm.phone(value), norm.ip(value), norm.author(value)]) if (v) ignored.add(v);
   }
+  const phoneOf = norm.phoneBook([...applicants.map((a) => a.phone), ...(options.ignore ?? [])]);
+  for (const raw of options.ignore ?? []) {
+    const number = phoneOf(raw);
+    if (number) ignored.add(number);
+  }
   const keep = (value: string | null) =>
     value && !ignored.has(value.toLowerCase()) && !ignored.has(value.split("@")[1] ?? "") ? value : null;
 
-  const phoneOf = norm.phoneBook(applicants.map((a) => a.phone));
   const fields = applicants.map((a) => ({
     email: keep(norm.email(a.email)),
     phone: keep(norm.phone(a.phone)) && keep(phoneOf(a.phone)),
@@ -132,6 +133,15 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   const isSame = (a: number, b: number) => person[a] === person[b];
   const headcount = (who: number[]) => new Set(who.map((i) => person[i])).size;
 
+  // One email or phone under names that can't be compared may be one person
+  const maybeSame = (a: number, b: number) => {
+    const x = fields[a]!, y = fields[b]!;
+    return ((x.email !== null && x.email === y.email) || (x.phone !== null && x.phone === y.phone)) &&
+      norm.samePerson(applicants[a]!.name, applicants[b]!.name) === "unknown";
+  };
+  // 李明 and Li Ming with one email or phone probably are
+  const twoScripts = (a: number, b: number) => norm.otherScript(applicants[a]!.name, applicants[b]!.name) && maybeSame(a, b);
+
   // Pairwise evidence between different people
   type Item = { points: number; evidence: Evidence };
   const pairs = new Map<number, Item[]>();
@@ -140,26 +150,25 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     const key = Math.min(a, b) * n + Math.max(a, b);
     push(pairs, key, item);
   };
+  let keys = 0;
   for (const { kind, value, who } of buckets) {
     const count = headcount(who);
     if (count < 2) continue;
     if (POINTS[kind] === 1 && count > CROWD) continue;
     const evidence: Evidence = {
-      kind, points: POINTS[kind], detail: norm.mask(kind, value), key: hash(`${kind}:${value}`), applicants: [],
+      kind, points: POINTS[kind], detail: norm.mask(kind, value), key: `${kind}-${++keys}`, applicants: [],
     };
     const anchors = who.length > DENSE ? ANCHORS : who.length;
     for (let x = 0; x < anchors; x++) {
       for (let y = x + 1; y < who.length; y++) {
         const a = who[x]!, b = who[y]!;
-        if (isSame(a, b)) continue;
-        // 李明 and Li Ming with one email or phone are probably one person
-        if (FAMILY[kind] === "contact" && norm.samePerson(applicants[a]!.name, applicants[b]!.name) === "unknown") continue;
+        if (isSame(a, b) || twoScripts(a, b) || (FAMILY[kind] === "contact" && maybeSame(a, b))) continue;
         add(a, b, { points: evidence.points, evidence });
       }
     }
   }
   for (const { a, b, overlap, example } of copies) {
-    if (isSame(a, b)) continue;
+    if (isSame(a, b) || twoScripts(a, b)) continue;
     const points = overlap >= COPIED ? POINTS.resume : POINTS.resume - 1;
     add(a, b, {
       points,
@@ -197,27 +206,35 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     push(byGroup, links.find(a), [key, items]);
   }
 
+  const isStrong = (ties: { other: number; items: Item[] }[]): boolean => {
+    const items = ties.flatMap((t) => t.items), best = familyPoints(items);
+    // One home or one office explains a shared phone, network and resume author.
+    // It takes something more: copied text, a shared reference, or the same three
+    // or more people sharing both contact details and a device.
+    const both = ties.filter((t) => t.items.some(({ evidence: e }) => e.kind === "device") && t.items.some(({ evidence: e }) => FAMILY[e.kind] === "contact"));
+    const more = headcount(both.map((t) => t.other)) >= 2 || items.some(({ evidence: e }) => e.kind === "resume" || e.kind === "reference");
+    return more && best.size >= 2 && total(best) >= STRONG && (best.has("contact") || best.has("connection"));
+  };
+
   const groups: Group[] = [];
   for (const who of links.all()) {
     if (who.length < 2) continue;
+    const onlyKnows = (other: number, i: number) => byMember.get(other)!.every((t) => isSame(t.other, i));
     const members: Member[] = who.map((i) => {
-      const ties = byMember.get(i)!, items = ties.flatMap((t) => t.items), best = familyPoints(items);
-      // One home or one office explains a shared phone, network and resume author.
-      // It takes something more: copied text, a shared reference, or the same three
-      // or more people sharing both contact details and a device.
-      const both = ties.filter((t) => t.items.some(({ evidence: e }) => e.kind === "device") && t.items.some(({ evidence: e }) => FAMILY[e.kind] === "contact"));
-      const more = headcount(both.map((t) => t.other)) >= 2 || items.some(({ evidence: e }) => e.kind === "resume" || e.kind === "reference");
+      const all = byMember.get(i)!, sure = all.filter((t) => !maybeSame(i, t.other));
+      // Ada's resume was copied by a ring, and she shares a laptop with her partner, whom nobody else here
+      // is tied to. That laptop says nothing about the ring, so the two facts don't add up.
+      const inside = sure.filter((t) => !onlyKnows(t.other, i));
+      const strength = [inside, ...sure.map((t) => [t])].some(isStrong) ? "strong" : "limited";
       return {
-        id: applicants[i]!.id,
-        name: norm.clean(applicants[i]!.name) || "(no name)",
-        strength: more && best.size >= 2 && total(best) >= STRONG && (best.has("contact") || best.has("connection")) ? "strong" : "limited",
-        families: [...best.keys()],
+        id: applicants[i]!.id, name: norm.clean(applicants[i]!.name) || "(no name)", strength,
+        families: [...familyPoints(all.flatMap((t) => t.items)).keys()],
       };
     });
     const evidence = mergeEvidence(applicants, who, byGroup.get(links.find(who[0]!))!, n);
     if (isHousehold(applicants, who, evidence, headcount(who))) continue;
     // One strong member has nobody to be strongly connected to
-    if (members.filter((m) => m.strength === "strong").length < 2) for (const m of members) m.strength = "limited";
+    if (headcount(who.filter((_, k) => members[k]!.strength === "strong")) < 2) for (const m of members) m.strength = "limited";
     members.sort((a, b) => Number(b.strength === "strong") - Number(a.strength === "strong"));
     const strong = members.filter((m) => m.strength === "strong").length;
     groups.push({
@@ -277,7 +294,7 @@ function mergeEvidence(applicants: Applicant[], who: number[], kept: [number, { 
   for (const [root, { pcts, points, example }] of clusters) {
     const lo = pcts.reduce((x, y) => Math.min(x, y)), hi = pcts.reduce((x, y) => Math.max(x, y));
     out.push({
-      kind: "resume", points, key: hash(`resume:${applicants[root]!.id}`),
+      kind: "resume", points, key: `resume-${root + 1}`,
       detail: `${lo === hi ? lo : `${lo}-${hi}`}% of lines match`,
       example,
       applicants: who.filter((i) => sets.find(i) === root).map((i) => applicants[i]!.id),
@@ -291,6 +308,7 @@ function consider(evidence: Evidence[], size: number): string[] {
   const out: string[] = [];
   if (has("resume")) out.push("One of them may be the real author, and may not know their resume was copied.");
   if (has("author") || has("resume")) out.push("A resume writer or career program may have prepared these.");
+  if (has("email") || has("phone")) out.push("One person may have applied under two names, for example after a marriage.");
   if (has("email") || has("phone")) out.push("A staffing agency may have applied for them. If so, add its details with --ignore.");
   const shared = has("device") || has("ip");
   if (size <= 3 && (shared || has("phone") || has("email"))) out.push("Partners, relatives or housemates may share a phone, laptop or network.");
