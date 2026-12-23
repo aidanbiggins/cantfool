@@ -1,0 +1,27 @@
+# Publishing a release on GitHub publishes it on npm. npm trusts this file by name,
+# so there is no token to store: https://docs.npmjs.com/trusted-publishers
+name: Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Check that the tag is the version in package.json
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+      - run: npm install -g npm@11
+      - run: npm ci
+      - run: npm test
+      - run: node dist/src/cli.js bench | diff - docs/results.md
+      - run: npm publish

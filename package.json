@@ -1,26 +1,58 @@
 {
   "name": "cantfool",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Explainable detector for coordinated fake job applicants. Runs on your machine, no accounts or API keys.",
   "license": "MIT",
-  "homepage": "https://github.com/aidanbiggins/cantfool#readme",
-  "repository": { "type": "git", "url": "git+https://github.com/aidanbiggins/cantfool.git" },
+  "homepage": "https://aidanbiggins.github.io/cantfool/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidanbiggins/cantfool.git"
+  },
   "bugs": "https://github.com/aidanbiggins/cantfool/issues",
   "type": "module",
-  "bin": { "cantfool": "dist/src/cli.js" },
+  "bin": {
+    "cantfool": "dist/src/cli.js"
+  },
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
-  "exports": { ".": { "types": "./dist/src/index.d.ts", "default": "./dist/src/index.js" } },
-  "files": ["dist/src", "docs", "examples"],
-  "engines": { "node": ">=22" },
-  "scripts": {
-    "build": "tsc",
-    "test": "tsc && node --test \"dist/test/*.test.js\"",
-    "demo": "tsc && node dist/src/cli.js demo",
-    "scan": "tsc && node dist/src/cli.js scan",
-    "bench": "tsc && node dist/src/cli.js bench",
-    "prepare": "tsc"
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
   },
-  "keywords": ["hiring", "recruiting", "fraud-detection", "entity-resolution", "duplicate-detection", "minhash", "graph", "explainable"],
-  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" }
+  "files": [
+    "dist/src",
+    "dist/vendor",
+    "docs",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc && node scripts/vendor.js",
+    "test": "tsc && node scripts/vendor.js && node --test \"dist/test/*.test.js\"",
+    "demo": "tsc && node scripts/vendor.js && node dist/src/cli.js demo",
+    "scan": "tsc && node scripts/vendor.js && node dist/src/cli.js scan",
+    "bench": "tsc && node dist/src/cli.js bench",
+    "prepare": "tsc && node scripts/vendor.js",
+    "site": "npm run build && tsc -p web && node scripts/site.js"
+  },
+  "keywords": [
+    "hiring",
+    "recruiting",
+    "fraud-detection",
+    "entity-resolution",
+    "duplicate-detection",
+    "minhash",
+    "graph",
+    "explainable"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "pdfjs-dist": "^6.5.438",
+    "typescript": "^5.9.0"
+  }
 }

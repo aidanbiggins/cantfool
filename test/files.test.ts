@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
-import { attachResumes, contactDetails, guessName, readFolder, readResumeFile } from "../src/files.js";
+import { attachResumes, readFolder, readResumeFile } from "../src/files.js";
+import { pageLines } from "../src/pdf.js";
+import { contactDetails, guessName } from "../src/resume.js";
 import { findGroups } from "../src/detect.js";
 import { parseInput } from "../src/input.js";
 import { Random, newCv, writeCv } from "../src/synthetic.js";
@@ -44,26 +46,58 @@ function pdf(lines: string[], author: string): string {
 }
 
 describe("resume files", () => {
-  it("reads Word files, with the page header, the author and text boxes once", () => {
+  it("reads Word files, with the page header, the author and text boxes once", async () => {
     const file = join(temp(), "a.docx");
     writeFileSync(file, docx(`Ada Vance\nLed R&amp;D at Example Company for six years and hired the team that runs it today\nCaf&#233; volunteer`, {
       "word/header1.xml": `<w:hdr>${paragraph("ada@example.com")}<mc:AlternateContent><mc:Choice>${paragraph("Box")}</mc:Choice><mc:Fallback>${paragraph("Box")}</mc:Fallback></mc:AlternateContent></w:hdr>`,
       "docProps/core.xml": "<cp:coreProperties><dc:creator>Gita Nash</dc:creator></cp:coreProperties>",
     }));
-    const { text, author } = readResumeFile(file);
+    const { text, author } = await readResumeFile(file);
     assert.equal(author, "Gita Nash");
     assert.match(text, /^ada@example\.com\nBox\n\nAda Vance\nLed R&D at .*\nCafé volunteer\n$/);
   });
 
-  it("reads PDF files", { skip: spawnSync("pdftotext", ["-v"]).error ? "pdftotext is not installed" : false }, () => {
+  it("reads PDF files", async () => {
     const file = join(temp(), "a b.pdf");
     writeFileSync(file, pdf(["Ada Vance", "ada@example.com (415) 555-0142", "Rebuilt the billing service so invoices finish before midnight every day"], "Gita Nash"), "latin1");
-    const { text, author } = readResumeFile(file);
+    const { text, author } = await readResumeFile(file);
     assert.match(text, /^Ada Vance\s+ada@example\.com \(415\) 555-0142\s+Rebuilt the billing/);
-    if (!spawnSync("pdfinfo", ["-v"]).error) assert.equal(author, "Gita Nash");
+    assert.equal(author, "Gita Nash");
   });
 
-  it("reports what it can't read and carries on", () => {
+  it("reads one PDF after another, also after a damaged one", async () => {
+    const dir = temp();
+    for (const [i, name] of ["Ada Vance", "Paul Ruiz", "Rita Moss"].entries()) writeFileSync(join(dir, `${name}.pdf`), pdf(resume(i, name, `${name[0]}@example.com`).split("\n"), ""), "latin1");
+    writeFileSync(join(dir, "Broken.pdf"), "%PDF-1.4 not really");
+    const { people, unread } = await readFolder(dir);
+    assert.deepEqual([people.map((p) => p.name), unread.map((u) => u.file)], [["Ada Vance", "Paul Ruiz", "Rita Moss"], ["Broken.pdf"]]);
+  });
+
+  it("does not let a damaged PDF hide the next one", async () => {
+    const dir = temp(), random = new Random(9);
+    for (let i = 0; i < 30; i++) {
+      const good = pdf(resume(i, "Ada Vance", "ada@example.com").split("\n"), "");
+      const bytes = Buffer.from(good, "latin1");
+      for (let k = 0; k < 40; k++) bytes[random.int(0, bytes.length - 1)] = random.int(0, 255);
+      writeFileSync(join(dir, `${i} a damaged.pdf`), i % 2 ? bytes : bytes.subarray(0, random.int(20, bytes.length)));
+      writeFileSync(join(dir, `${i} b good.pdf`), good, "latin1");
+    }
+    const { people } = await readFolder(dir);
+    assert.equal(people.filter((p) => p.id.endsWith("good.pdf")).length, 30);
+  });
+
+  it("rebuilds lines from the pieces in a PDF", () => {
+    const item = (str: string, x: number, y: number, width: number, hasEOL = false) => ({ str, transform: [10, 0, 0, 10, x, y], width, hasEOL });
+    const lines = pageLines([
+      item("Ada", 0, 700, 20), item("Vance", 23, 700, 30), item("2019", 300, 700, 20, true), // a date in the margin
+      item("Kern", 0, 680, 20), item("ing", 20.5, 680, 15), // one word in two pieces
+      item("李", 0, 670, 10), item("明", 20, 670, 10, true), // a spaced-out name
+      item("Next line", 0, 660, 40),
+    ]).map((l) => l.text);
+    assert.deepEqual(lines, ["Ada Vance", "2019", "Kerning", "李明", "Next line"]);
+  });
+
+  it("reports what it can't read and carries on", async () => {
     const dir = temp();
     writeFileSync(join(dir, "good.txt"), resume(1, "Ada Vance", "ada@example.com"));
     writeFileSync(join(dir, "bad.docx"), "PK\x05\x06 not really");
@@ -72,9 +106,10 @@ describe("resume files", () => {
     writeFileSync(join(dir, "old.doc"), "x");
     writeFileSync(join(dir, "Ada Vance cover letter.txt"), resume(2, "Ada Vance", "jobs@employer.example"));
     writeFileSync(join(dir, ".hidden.txt"), resume(3, "No One", ""));
-    const { people, unread } = readFolder(dir);
+    writeFileSync(join(dir, "bad.pdf"), "%PDF-1.4 not really");
+    const { people, unread } = await readFolder(dir);
     assert.deepEqual(people.map((p) => p.id), ["good.txt"]);
-    assert.deepEqual(unread.map((u) => u.file).sort(), ["Ada Vance cover letter.txt", "bad.docx", "bomb.docx", "empty.txt", "old.doc"]);
+    assert.deepEqual(unread.map((u) => u.file).sort(), ["Ada Vance cover letter.txt", "bad.docx", "bad.pdf", "bomb.docx", "empty.txt", "old.doc"]);
   });
 
   it("finds the name in the file or the file name", () => {
@@ -87,7 +122,7 @@ describe("resume files", () => {
     ] as const) assert.equal(guessName(file, text, contactDetails(text).email).name, name, file);
   });
 
-  it("never turns one person's files into two people", () => {
+  it("never turns one person's files into two people", async () => {
     const body = writeCv(newCv(new Random(4)), { name: "" });
     for (const [name, mail] of [["Ada Vance", "ada.vance@example.com"], ["Ada Page", "ada.page@example.com"], ["Ada Street", "nightowl77@example.com"]] as const) {
       for (const top of ["Contact\nPortland, Oregon", "Berlin, Germany", "Key Achievements", "New York", "Core Competencies\nTeam Player"]) {
@@ -95,19 +130,19 @@ describe("resume files", () => {
         writeFileSync(join(dir, `${name}.txt`), `${name}\n${contact}\n${body}`);
         writeFileSync(join(dir, "CV.txt"), `${top}\n${name}\n${contact}\n${body}`);
         writeFileSync(join(dir, "Acme Application.txt"), `${top}\n${contact}\n${body}`);
-        const { groups } = findGroups(readFolder(dir).people);
+        const { groups } = findGroups((await readFolder(dir)).people);
         assert.deepEqual(groups.filter((g) => g.strength === "strong"), [], `${name} / ${top}`);
       }
     }
   });
 
-  it("is not slowed down by hostile files", () => {
+  it("is not slowed down by hostile files", async () => {
     const start = Date.now();
     contactDetails(`references${" ".repeat(400_000)}x\n`.repeat(3));
     contactDetails("1 ".repeat(200_000) + "a".repeat(200_000));
     const dir = temp(), header = `<w:hdr>${paragraph("y".repeat(3_000_000))}</w:hdr>`;
     writeFileSync(join(dir, "a.docx"), docx("Ada Vance", Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`word/header${i}.xml`, header]))));
-    readFolder(dir);
+    await readFolder(dir);
     assert.ok(Date.now() - start < 5000, `${Date.now() - start} ms`);
   });
 
@@ -130,13 +165,13 @@ it("compares a folder from the command line", () => {
   assert.deepEqual(groups.map((g) => [g.strength, g.members.map((m) => m.name).sort()]), [["strong", ["Ada Vance", "Paul Ruiz"]]]);
 });
 
-it("follows a spreadsheet's resume files, but not outside its folder", () => {
+it("follows a spreadsheet's resume files, but not outside its folder", async () => {
   const dir = temp(), inner = join(dir, "export"), list = join(inner, "list.csv");
   mkdirSync(inner);
   writeFileSync(join(dir, "secret.txt"), resume(1, "Secret", ""));
   writeFileSync(join(inner, "ada.txt"), resume(1, "Ada Vance", ""));
   const people = parseInput("name,resume file\nAda Vance,ada.txt\nPaul Ruiz,../secret.txt\nRita Moss,missing.txt\n");
-  const unread = attachResumes(people, list);
+  const unread = await attachResumes(people, list);
   assert.deepEqual(people.map((p) => !!p.resume), [true, false, false]);
   assert.deepEqual(unread.map((u) => u.reason), ["outside the spreadsheet's folder", "not found"]);
 });

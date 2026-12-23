@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- The browser enforces this: the page can load its own files and can't send requests to any other address -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Find job applicants who are secretly the same operation, and see exactly why. Your files stay in your browser.">
+<title>cantfool: compare job applicants in your browser</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header><a href="./">cantfool<span>.</span></a><a href="https://github.com/aidanbiggins/cantfool">Source on GitHub</a></header>
+  <div id="start">
+    <h1>Find applicants who are secretly the same operation</h1>
+    <p class="muted">One operator, one laptop, one resume rewritten six times under six names. Each application looks fine alone. Compare them here and see exactly what connects them.</p>
+    <div id="drop">
+      <p><b>Drop resumes here</b><br><span class="muted">PDF, Word (.docx) or text. Or one spreadsheet of applicants, saved as CSV.</span></p>
+      <p><label class="button">Choose files<input id="files" type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,.tsv,.json,.jsonl"></label>
+      <label class="button plain" id="pick-folder">Choose a folder<input id="folder" type="file" webkitdirectory></label></p>
+    </div>
+    <p><button id="demo" class="link">See an example with invented applicants</button></p>
+    <h2>Your files stay on your computer</h2>
+    <p>They are read inside this browser tab and are gone when you close it. They are never sent anywhere: the page has no server to send them to, and tells your browser to block requests to any other address. There are no accounts, cookies or analytics. GitHub hosts the page, so like any website host it can see that you visited.</p>
+    <h2>Before you use it on real people</h2>
+    <p>A connection is a reason to talk to someone, never a reason to reject them. Families, housemates, staffing agencies and shared computers can look like a ring. Read <a href="https://github.com/aidanbiggins/cantfool/blob/main/docs/LIMITS.md">what it gets wrong</a> first, and check whether the law where you are requires notice or consent.</p>
+  </div>
+  <p id="status" role="status"></p>
+  <div id="result" hidden>
+    <div id="tools">
+      <button id="save">Save this report</button>
+      <button id="again" class="plain">Start over</button>
+    </div>
+    <div id="notes"></div>
+    <div id="report"></div>
+    <section>
+      <h3>Do they share something for a good reason?</h3>
+      <p class="muted">For example an agency's phone number, an email domain or an office network. One per line.</p>
+      <textarea id="ignore" rows="3" aria-label="Values to ignore" placeholder="agency.example&#10;+1 415 555 0142"></textarea>
+      <button id="recheck">Check again without these</button>
+    </section>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

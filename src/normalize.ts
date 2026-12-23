@@ -1,5 +1,5 @@
-import { isIPv4, isIPv6 } from "node:net";
 import { bareName, givenNameFirst, isVariant, preferredName } from "./names.js";
+import { isIPv4, isIPv6 } from "./platform.js";
 
 const LATIN: Record<string, string> = { ł: "l", ø: "o", đ: "d", ð: "d", þ: "th", ß: "ss", æ: "ae", œ: "oe", ı: "i" };
 
@@ -119,11 +119,32 @@ export const isMangledPhone = (raw: string) => /\d[eE]\+?\d{1,2}\s*$/.test(limit
 
 export function phone(raw: string | undefined): string | null {
   if (raw && isMangledPhone(raw)) return null;
-  let digits = limit(raw ?? "").replace(/(ext|x)\.?\s*\d+\s*$/i, "").replace(/\D/g, "").replace(/^00/, "");
+  // "+44 (0)7911 123456" repeats the zero that only local callers dial
+  let digits = limit(raw ?? "").replace(/^(\s*(?:\+|00)\s*\d{1,3}[\s.-]*)\(0\)/, "$1").replace(/(ext|x)\.?\s*\d+\s*$/i, "").replace(/\D/g, "").replace(/^00/, "");
   if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
   if (digits.length < 7 || digits.length > 15) return null;
   if (/^(\d)\1+$/.test(digits) || "01234567890".includes(digits)) return null;
   return digits;
+}
+
+/**
+ * 07911 123456 and +44 7911 123456 are one number. The country isn't known for
+ * the first, so this looks for exactly one international number that ends the same.
+ */
+export function phoneBook(raws: (string | undefined)[]): (raw: string | undefined) => string | null {
+  const full = new Map<string, string | null>();
+  for (const raw of raws) {
+    const digits = /^\s*(?:\+|00)/.test(raw ?? "") ? phone(raw) : null;
+    if (!digits) continue;
+    for (let code = 1; code <= 3; code++) {
+      const local = digits.slice(code);
+      if (local.length >= 9) full.set(local, full.has(local) && full.get(local) !== digits ? null : digits);
+    }
+  }
+  return (raw) => {
+    const digits = phone(raw);
+    return digits?.startsWith("0") ? (full.get(digits.slice(1)) ?? digits) : digits;
+  };
 }
 
 export function ip(raw: string | undefined): string | null {

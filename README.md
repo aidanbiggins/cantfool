@@ -6,6 +6,10 @@ Some fake applicants come in groups: one operator, one laptop, one resume rewrit
 
 cantfool compares them. It runs on your computer, needs no account or API key, and shows its evidence for every connection it reports.
 
+**[Try it in your browser](https://aidanbiggins.github.io/cantfool/)**: drop in resumes, or look at an example. Nothing to install, and your files never leave your computer.
+
+Or from a terminal:
+
 ```bash
 npx cantfool demo
 ```
@@ -16,7 +20,7 @@ npx cantfool demo
 
 The demo hides six connected applicants among 80 others, some of whom look guilty and aren't: relatives on one laptop, clients of one resume coach, strangers at a library computer. Everyone in it is invented.
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+The terminal version needs [Node.js](https://nodejs.org) 22.13 or newer.
 
 ## Check your own applicants
 
@@ -26,13 +30,7 @@ You need [Node.js](https://nodejs.org) 22 or newer.
 npx cantfool scan /path/to/resumes --html report.html
 ```
 
-It reads PDF, Word (`.docx`) and text files, takes each person's name, email and phone from their resume, and compares everyone. PDFs need the free program `pdftotext`:
-
-| | |
-|---|---|
-| macOS | `brew install poppler` |
-| Linux | `sudo apt install poppler-utils` |
-| Windows | `winget install oschwartz10612.Poppler` |
+It reads PDF, Word (`.docx`) and text files, takes each person's name, email and phone from their resume, and compares everyone.
 
 Files it can't read, such as scans, are listed. They are never counted as evidence.
 
@@ -58,7 +56,7 @@ CSV, a JSON array or JSON lines. Only a name is required. Each extra column lets
 
 Save spreadsheets as "CSV UTF-8", with phone numbers formatted as text.
 
-It says which checks it couldn't run because the data wasn't there.
+It says which columns it didn't use, and which checks it couldn't run because the data wasn't there.
 
 If applicants share something for a good reason, say so:
 
@@ -72,12 +70,12 @@ If you'd rather not do this by hand, paste this into Claude Code:
 
 ```text
 Help me check a list of job applicants with cantfool (https://github.com/aidanbiggins/cantfool).
-1. Check that I have Node.js 22 or newer. If not, tell me how to install it.
+1. Check that I have Node.js 22.13 or newer. If not, tell me how to install it.
 2. Run "npx cantfool demo" and explain the result.
 3. Read README.md and docs/LIMITS.md in that repository.
-4. Ask me whether I have a folder of resumes or a spreadsheet, and where it is. For a folder, check
-   that pdftotext is installed. For a spreadsheet, look only at its column names, not at the people
-   in it, and tell me which columns to rename in a copy. Don't open the resumes.
+4. Ask me whether I have a folder of resumes or a spreadsheet, and where it is. For a spreadsheet,
+   look only at its column names, not at the people in it, and tell me which columns to rename in a
+   copy. Don't open the resumes.
 5. Give me the scan command so I can run it myself, and explain how to read the report.
 Never upload the file, never commit it, and never suggest rejecting someone because of a result.
 ```
@@ -137,9 +135,9 @@ It connected 46 of them, in 22 small groups, all as limited evidence. The matchi
 
 ### What has and hasn't been tested
 
-Tested: the automated tests on Linux, macOS and Windows with Node 22, 24 and 26, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The `.docx` files were not saved by Word itself.
+Tested: the automated tests on Linux, macOS and Windows with Node 22, 24 and 26, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. No file was saved by Word itself. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
 
-Not tested: a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took about 30 seconds and 0.6 GB of memory.
+Not tested: a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took about 30 seconds and up to 1.4 GB of memory.
 
 ## Before you use this on real people
 
@@ -162,6 +160,8 @@ const { groups } = findGroups([
 groups[0].strength; // "strong"
 ```
 
+`readFolder` and `readResumeFile` read resumes from disk and return promises.
+
 ## Contribute
 
 The most useful contribution is an innocent situation that cantfool gets wrong. Add it to `INNOCENT` in [`src/synthetic.ts`](src/synthetic.ts), run `npm run bench`, and open a pull request even if the numbers get worse. Never include real applicant data.
@@ -173,4 +173,6 @@ npm install
 npm test
 ```
 
-There are no runtime dependencies. MIT license.
+`npm run site` builds the web page into `dist/site`.
+
+It installs nothing else. [pdf.js](https://github.com/mozilla/pdf.js) by Mozilla, which reads the PDFs, is included under its Apache 2.0 license. cantfool itself is under the MIT license.

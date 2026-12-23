@@ -29,15 +29,15 @@ export function parseCsv(text: string): string[][] {
 const COLUMNS: Record<string, string[]> = {
   id: ["id", "applicantid", "applicationid", "candidateid"],
   name: ["name", "fullname", "candidatename", "applicantname", "candidate"],
-  first: ["firstname", "first", "givenname"],
-  last: ["lastname", "last", "surname", "familyname"],
-  email: ["email", "emailaddress", "candidateemail"],
-  phone: ["phone", "phonenumber", "mobile", "telephone", "candidatephone"],
+  first: ["firstname", "first", "givenname", "candidatefirstname", "applicantfirstname"],
+  last: ["lastname", "last", "surname", "familyname", "candidatelastname", "applicantlastname"],
+  email: ["email", "emailaddress", "candidateemail", "applicantemail", "primaryemail", "personalemail"],
+  phone: ["phone", "phonenumber", "mobile", "telephone", "candidatephone", "applicantphone", "primaryphone", "mobilephone", "mobilenumber", "cellphone", "cell"],
   resume: ["resume", "resumetext", "cv", "cvtext"],
-  resumeFile: ["resumefile", "resumefilename", "resumepath", "cvfile"],
+  resumeFile: ["resumefile", "resumefilename", "resumepath", "cvfile", "cvfilename"],
   resumeAuthor: ["resumeauthor", "author", "pdfauthor"],
-  ip: ["ip", "ipaddress"],
-  device: ["device", "deviceid", "devicefingerprint", "fingerprint"],
+  ip: ["ip", "ipaddress", "clientip", "sourceip"],
+  device: ["device", "deviceid", "devicefingerprint", "fingerprint", "visitorid"],
   references: ["references", "reference", "referencecontacts"],
 };
 const columnKey = (header: string) => header.toLowerCase().replace(/[^a-z]/g, "");
@@ -71,14 +71,17 @@ function toApplicant(row: Fields): Row {
 }
 
 /** Read applicants from CSV, a JSON array, or JSON lines. */
-export function parseInput(text: string): Row[] {
+export const parseInput = (text: string): Row[] => readTable(text).people;
+
+/** The same, with the names of the columns that no check uses. */
+export function readTable(text: string): { people: Row[]; unused: string[] } {
   const start = text.replace(/^\uFEFF/, "").trimStart();
   let rows: Fields[];
   if (start.startsWith("[")) rows = JSON.parse(start) as Fields[];
   else if (start.startsWith("{")) rows = start.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as Fields);
   else {
     const [header, ...body] = parseCsv(text);
-    if (!header) return [];
+    if (!header) return { people: [], unused: [] };
     rows = body.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ""])));
   }
   const people = rows.map((row, i) => {
@@ -96,5 +99,16 @@ export function parseInput(text: string): Row[] {
     used.add(id);
     p.id = id;
   });
-  return people;
+  const known = new Set(Object.values(COLUMNS).flat());
+  const unused = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((h) => h.trim() && !known.has(columnKey(h)));
+  return { people, unused };
+}
+
+/** Text of a spreadsheet. Guessing another encoding would misread names. */
+export function decodeTable(data: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(data);
+  } catch {
+    throw new Error('This file is not UTF-8, so names could be misread. In Excel, save it as "CSV UTF-8".');
+  }
 }

@@ -9,7 +9,7 @@ cantfool finds connections between applications. It can't tell you what a connec
 - **Prove a ring that only shares a phone and a network.** An office looks the same, so it stays limited.
 - **Find careful groups.** New devices, new numbers and freshly written resumes leave nothing to compare.
 - **Tell a very large ring from a template.** Once about 100 people share an edited copy of one resume, some members are missed. Exact copies are still found.
-- **Match every phone format.** `+44 7911 123456` and `07911 123456` count as different numbers. Use one format.
+- **Match every phone format.** `+44 7911 123456` and `07911 123456` count as one number, unless a number from another country ends the same way. A local number without its leading zero doesn't match.
 - **Read scans or photos of resumes.** They have no text to compare. The report lists them.
 - **Always find the right name in a resume.** In a folder, names come from the top of the resume and the file name. Without a clear name it says "(no name)" and won't use a shared email or phone against that person.
 - **See what you don't collect.** Without device, network or resume data, those checks don't run. The report says so.
@@ -44,6 +44,6 @@ The benchmark includes names in six non-Latin scripts to check that they aren't 
 
 ## Personal data and the law
 
-Everything stays on your computer. The HTML report contains names and shortened contact details, and is saved so that only your user account can open it. Delete it when you're done.
+Everything stays on your computer. The web page works the same way: it reads files inside the browser tab and sends them nowhere. GitHub hosts the page and can see that you visited it, not what you checked. A report you save goes to your downloads folder. The HTML report contains names and shortened contact details, and the terminal version saves it so that only your user account can open it. Delete it when you're done.
 
 Rules on background checks, automated hiring tools, device data and privacy vary by place. Some require notice, consent, an audit or a human decision. Talk to a lawyer before you use this in hiring. This page isn't legal advice.

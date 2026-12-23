@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import * as norm from "./normalize.js";
+import { sha256 } from "./platform.js";
 import { findCopies, isUsable, readResume } from "./similarity.js";
 import {
   FAMILY,
@@ -37,7 +37,7 @@ export const CROWD = 10;
 const DENSE = 60;
 const ANCHORS = 20;
 
-const hash = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 12);
+const hash = (value: string) => sha256(value).slice(0, 12);
 
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
@@ -78,9 +78,10 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   const keep = (value: string | null) =>
     value && !ignored.has(value.toLowerCase()) && !ignored.has(value.split("@")[1] ?? "") ? value : null;
 
+  const phoneOf = norm.phoneBook(applicants.map((a) => a.phone));
   const fields = applicants.map((a) => ({
     email: keep(norm.email(a.email)),
-    phone: keep(norm.phone(a.phone)),
+    phone: keep(norm.phone(a.phone)) && keep(phoneOf(a.phone)),
     device: keep(norm.device(a.device)),
     ip: keep(norm.ip(a.ip)),
     author: keep(norm.author(a.resumeAuthor)),

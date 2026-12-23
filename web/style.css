@@ -1,0 +1,14 @@
+header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:56px;font-size:15px}
+header a{color:var(--muted);text-decoration:none}header a:first-child{color:var(--ink);font-size:20px;font-weight:700}header span{color:var(--contact)}
+header a:hover{text-decoration:underline}a{color:inherit}[hidden]{display:none!important}
+#start h1{font-size:clamp(30px,6vw,44px);max-width:18ch;letter-spacing:-.02em}#start>p:first-of-type{font-size:18px}
+#drop{border:2px dashed var(--line);border-radius:16px;background:var(--card);padding:44px 20px 32px;margin:28px 0 16px;text-align:center}#drop p{max-width:none}
+#drop.over{border-color:var(--contact)}#drop b{font-size:19px}
+button,.button{display:inline-block;font:inherit;font-weight:600;font-size:15px;padding:10px 18px;margin:2px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--page);cursor:pointer}
+.plain{background:none;color:var(--ink);border-color:var(--line)}.link{background:none;border:0;padding:4px 0;color:var(--ink);text-decoration:underline}
+button:focus-visible,.button:focus-within,a:focus-visible,textarea:focus-visible{outline:3px solid var(--contact);outline-offset:2px}
+.button input{position:absolute;width:1px;height:1px;opacity:0}
+#tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:32px}#status:empty{display:none}#status.error{border-left:3px solid var(--connection);padding-left:12px}
+#notes>div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:16px;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+textarea{display:block;width:100%;font:inherit;font-size:15px;padding:10px;margin-bottom:10px;border-radius:10px;border:1px solid var(--line);background:var(--page);color:var(--ink)}
+@media(max-width:759px){header{margin-bottom:32px}#pick-folder{display:none}}
