@@ -1,0 +1,75 @@
+import { FAMILY_LABEL, headline, label, notChecked } from "./explain.js";
+import { FAMILY, type Family, type Group, type Result } from "./types.js";
+
+/** Everything here comes from applicants, so everything is escaped. */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const FAMILIES: Family[] = ["contact", "connection", "document", "reference"];
+
+function graph(g: Group): string {
+  const people = g.members, evidence = g.evidence.slice(0, 16);
+  const rowP = 30, rowE = 48;
+  const height = Math.max(people.length * rowP, evidence.length * rowE) + 16;
+  const y = (i: number, count: number) => (height / count) * (i + 0.5);
+  const px = 250, ex = 520;
+  const edges: string[] = [];
+  evidence.forEach((e, j) => {
+    const y2 = y(j, evidence.length);
+    people.forEach((m, i) => {
+      if (!e.applicants.includes(m.id)) return;
+      const y1 = y(i, people.length);
+      edges.push(`<path class="edge ${FAMILY[e.kind]}" data-p="p${i}" data-e="e${j}" d="M${px + 8} ${y1.toFixed(1)}C${px + 130} ${y1.toFixed(1)} ${ex - 130} ${y2.toFixed(1)} ${ex - 9} ${y2.toFixed(1)}"/>`);
+    });
+  });
+  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  const nodes = people.map((m, i) =>
+    `<g class="node" data-p="p${i}" tabindex="0"><title>${esc(m.name)}, ${esc(m.id)}: ${m.strength} evidence</title><rect x="0" y="${(y(i, people.length) - rowP / 2).toFixed(1)}" width="${px + 14}" height="${rowP}" fill="transparent"/><text x="${px - 14}" y="${(y(i, people.length) + 4).toFixed(1)}" text-anchor="end">${esc(cut(m.name, 26))} <tspan class="muted">${esc(cut(m.id, 10))}</tspan></text><circle class="person ${m.strength}" cx="${px}" cy="${y(i, people.length).toFixed(1)}" r="6"/></g>`);
+  const hubs = evidence.map((e, j) => {
+    const cy = y(j, evidence.length);
+    return `<g class="node" data-e="e${j}" tabindex="0"><title>${esc(label(e))}: ${esc(e.detail)}, ${e.applicants.length} applicants</title><rect x="${ex - 14}" y="${(cy - rowE / 2).toFixed(1)}" width="254" height="${rowE}" fill="transparent"/><rect class="hub ${FAMILY[e.kind]}" x="${ex - 7}" y="${(cy - 7).toFixed(1)}" width="14" height="14" rx="4"/><text x="${ex + 16}" y="${(cy - 2).toFixed(1)}">${esc(label(e))}</text><text class="muted" x="${ex + 16}" y="${(cy + 14).toFixed(1)}">${esc(cut(e.detail, 24))}, ${e.applicants.length} people</text></g>`;
+  });
+  return `<div class="scroll"><svg viewBox="0 0 760 ${height}" width="760" role="group" aria-label="Which applicants share which evidence">${edges.join("")}${nodes.join("")}${hubs.join("")}</svg></div>`;
+}
+
+function section(g: Group): string {
+  const used = FAMILIES.filter((f) => g.evidence.some((e) => FAMILY[e.kind] === f));
+  const quotes = g.evidence.filter((e) => e.example).slice(0, 3).map((e) =>
+    `<figure><figcaption>A matching line, as each of two applicants wrote it</figcaption><blockquote>${esc(e.example![0])}</blockquote><blockquote>${esc(e.example![1])}</blockquote></figure>`).join("");
+  const rows = g.members.map((m) =>
+    `<tr><td>${esc(m.name)}</td><td>${esc(m.id)}</td><td>${m.strength === "strong" ? "Strong" : "Limited"}</td><td>${esc(g.evidence.filter((e) => e.applicants.includes(m.id)).map((e) => `${label(e).toLowerCase()} (${e.detail})`).join(", "))}</td></tr>`).join("");
+  return `<section><h3>${esc(g.id)}. ${esc(headline(g))}</h3>
+<ul class="legend">${used.map((f) => `<li><i class="${f}"></i>${FAMILY_LABEL[f]}</li>`).join("")}${g.members.some((m) => m.strength === "limited") && g.strength === "strong" ? `<li><b class="ring"></b>Tied in by one kind of evidence only</li>` : ""}</ul>
+${graph(g)}${quotes}
+<h4>Rule out first</h4><ul>${g.consider.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+<details><summary>Show as a table</summary><div class="scroll"><table><thead><tr><th>Applicant</th><th>ID</th><th>Evidence</th><th>Shared with the group</th></tr></thead><tbody>${rows}</tbody></table></div></details></section>`;
+}
+
+/** A single self-contained file. It loads nothing from the network. */
+export function renderHtml(r: Result, note = ""): string {
+  const strong = r.groups.filter((g) => g.strength === "strong"), limited = r.groups.filter((g) => g.strength === "limited");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Connected applicants</title><style>
+:root{color-scheme:light dark;--page:#f9f9f9;--card:#fff;--ink:#191919;--muted:#666;--line:#e7e7e7;--contact:#257de0;--connection:#f47230;--document:#00b894;--reference:#f2a600}
+@media(prefers-color-scheme:dark){:root{--page:#0b0b0b;--card:#191919;--ink:#efefef;--muted:#9c9c9c;--line:#303030;--contact:#338ced;--connection:#e76624;--document:#00a888;--reference:#d28e05}}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:860px;margin:auto;padding:40px 16px 80px}
+h1{font-size:30px;line-height:1.2;margin:0 0 8px}h2{font-size:20px;margin:48px 0 4px}h3{font-size:17px;margin:0 0 12px}h4{font-size:15px;margin:20px 0 4px}p{margin:0 0 12px;max-width:65ch}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}.muted{color:var(--muted);fill:var(--muted)}
+.scroll{overflow-x:auto}svg{display:block;max-width:none}svg text{font-size:13px;fill:var(--ink)}svg text.muted,svg .muted{font-size:12px;fill:var(--muted)}
+svg .edge{fill:none;stroke-width:2;opacity:.55}.edge.contact{stroke:var(--contact)}.edge.connection{stroke:var(--connection)}.edge.document{stroke:var(--document)}.edge.reference{stroke:var(--reference)}
+.contact{fill:var(--contact);background:var(--contact)}.connection{fill:var(--connection);background:var(--connection)}.document{fill:var(--document);background:var(--document)}.reference{fill:var(--reference);background:var(--reference)}
+.person{fill:var(--ink)}.person.limited{fill:var(--card);stroke:var(--ink);stroke-width:2}.node{cursor:default;outline:none}.node:focus-visible text{text-decoration:underline}
+svg.active .edge{opacity:.07}svg.active .node{opacity:.3}svg.active .on.edge{opacity:1}svg.active .on.node{opacity:1}
+.legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;padding:0;margin:0 0 8px;font-size:14px;color:var(--muted)}.legend i,.legend b{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}.legend b.ring{border-radius:50%;border:2px solid var(--ink)}
+figure{margin:16px 0 0}figcaption{font-size:14px;color:var(--muted)}blockquote{margin:6px 0;padding:8px 12px;background:var(--page);border-radius:8px;font-size:14px;overflow-wrap:anywhere}ul{margin:0;padding-left:20px}
+details{margin-top:16px}summary{cursor:pointer;color:var(--muted)}table{border-collapse:collapse;font-size:14px;margin-top:8px;min-width:600px}th,td{text-align:left;padding:6px 12px 6px 0;border-top:1px solid var(--line);vertical-align:top}
+</style></head><body><main><h1>${strong.length ? `${strong.length} connected ${strong.length === 1 ? "group" : "groups"} among ${r.applicants} applicants` : `No strongly connected groups among ${r.applicants} applicants`}</h1>
+<p class="muted">${esc(note)}A connection is a reason to talk to someone, never a reason to reject them. This page contains personal data and works offline.</p>${notChecked(r) ? `<p>${esc(notChecked(r))}</p>` : ""}
+${strong.length ? `<h2>Strong evidence</h2><p class="muted">At least two independent kinds of evidence. Point at a name or a clue to trace it.</p>${strong.map(section).join("")}` : ""}
+${limited.length ? `<h2>Limited evidence</h2><p class="muted">One kind of evidence, or a weak combination. Worth a question, not a finding.</p>${limited.map(section).join("")}` : ""}
+</main><script>
+for(const svg of document.querySelectorAll("svg")){const edges=[...svg.querySelectorAll(".edge")],nodes=[...svg.querySelectorAll(".node")];
+const show=n=>{svg.classList.toggle("active",!!n);for(const x of [...edges,...nodes])x.classList.remove("on");if(!n)return;n.classList.add("on");const k=n.dataset.p?"p":"e",o=k==="p"?"e":"p";
+for(const e of edges)if(e.dataset[k]===n.dataset[k]){e.classList.add("on");nodes.find(x=>x.dataset[o]===e.dataset[o])?.classList.add("on")}};
+for(const n of nodes){n.addEventListener("pointerenter",()=>show(n));n.addEventListener("pointerleave",()=>show(null));n.addEventListener("focus",()=>show(n));n.addEventListener("blur",()=>show(null))}}
+</script></body></html>`;
+}

@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { deflateRawSync } from "node:zlib";
+import { attachResumes, contactDetails, guessName, readFolder, readResumeFile } from "../src/files.js";
+import { findGroups } from "../src/detect.js";
+import { parseInput } from "../src/input.js";
+import { Random, newCv, writeCv } from "../src/synthetic.js";
+
+const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+const temp = () => mkdtempSync(join(tmpdir(), "cantfool-files-"));
+const resume = (seed: number, name: string, contact: string) => `${name}\n${contact}\n${writeCv(newCv(new Random(seed)), { name: "" })}`;
+
+/** The smallest zip that Word's format needs. */
+function zip(files: Record<string, string>): Buffer {
+  const locals: Buffer[] = [], central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, body] of Object.entries(files)) {
+    const data = deflateRawSync(body), local = Buffer.alloc(30), entry = Buffer.alloc(46);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(data.length, 18); local.writeUInt16LE(name.length, 26);
+    entry.writeUInt32LE(0x02014b50, 0); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(data.length, 20); entry.writeUInt16LE(name.length, 28); entry.writeUInt32LE(offset, 42);
+    locals.push(local, Buffer.from(name), data);
+    central.push(entry, Buffer.from(name));
+    offset += 30 + name.length + data.length;
+  }
+  const end = Buffer.alloc(22), directory = Buffer.concat(central);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+const paragraph = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+const docx = (text: string, extra: Record<string, string> = {}) => zip({ "word/document.xml": `<w:document><w:body>${text.split("\n").map(paragraph).join("")}</w:body></w:document>`, ...extra });
+
+function pdf(lines: string[], author: string): string {
+  const text = `BT /F1 10 Tf 40 760 Td 14 TL ${lines.map((l) => `(${l.replace(/[()\\]/g, "\\$&")}) Tj T*`).join(" ")} ET`;
+  const objects = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 900 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+    `<</Length ${text.length}>>stream\n${text}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>", `<</Author(${author})>>`];
+  let out = "%PDF-1.4\n";
+  const at = objects.map((o, i) => { const start = out.length; out += `${i + 1} 0 obj${o}endobj\n`; return start; });
+  return `${out}xref\n0 7\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size 7/Root 1 0 R/Info 6 0 R>>\nstartxref\n${out.length}\n%%EOF`;
+}
+
+describe("resume files", () => {
+  it("reads Word files, with the page header, the author and text boxes once", () => {
+    const file = join(temp(), "a.docx");
+    writeFileSync(file, docx(`Ada Vance\nLed R&amp;D at Example Company for six years and hired the team that runs it today\nCaf&#233; volunteer`, {
+      "word/header1.xml": `<w:hdr>${paragraph("ada@example.com")}<mc:AlternateContent><mc:Choice>${paragraph("Box")}</mc:Choice><mc:Fallback>${paragraph("Box")}</mc:Fallback></mc:AlternateContent></w:hdr>`,
+      "docProps/core.xml": "<cp:coreProperties><dc:creator>Gita Nash</dc:creator></cp:coreProperties>",
+    }));
+    const { text, author } = readResumeFile(file);
+    assert.equal(author, "Gita Nash");
+    assert.match(text, /^ada@example\.com\nBox\n\nAda Vance\nLed R&D at .*\nCafé volunteer\n$/);
+  });
+
+  it("reads PDF files", { skip: spawnSync("pdftotext", ["-v"]).error ? "pdftotext is not installed" : false }, () => {
+    const file = join(temp(), "a b.pdf");
+    writeFileSync(file, pdf(["Ada Vance", "ada@example.com (415) 555-0142", "Rebuilt the billing service so invoices finish before midnight every day"], "Gita Nash"), "latin1");
+    const { text, author } = readResumeFile(file);
+    assert.match(text, /^Ada Vance\s+ada@example\.com \(415\) 555-0142\s+Rebuilt the billing/);
+    if (!spawnSync("pdfinfo", ["-v"]).error) assert.equal(author, "Gita Nash");
+  });
+
+  it("reports what it can't read and carries on", () => {
+    const dir = temp();
+    writeFileSync(join(dir, "good.txt"), resume(1, "Ada Vance", "ada@example.com"));
+    writeFileSync(join(dir, "bad.docx"), "PK\x05\x06 not really");
+    writeFileSync(join(dir, "bomb.docx"), docx("x".repeat(11_000_000)));
+    writeFileSync(join(dir, "empty.txt"), " ");
+    writeFileSync(join(dir, "old.doc"), "x");
+    writeFileSync(join(dir, "Ada Vance cover letter.txt"), resume(2, "Ada Vance", "jobs@employer.example"));
+    writeFileSync(join(dir, ".hidden.txt"), resume(3, "No One", ""));
+    const { people, unread } = readFolder(dir);
+    assert.deepEqual(people.map((p) => p.id), ["good.txt"]);
+    assert.deepEqual(unread.map((u) => u.file).sort(), ["Ada Vance cover letter.txt", "bad.docx", "bomb.docx", "empty.txt", "old.doc"]);
+  });
+
+  it("finds the name in the file or the file name", () => {
+    for (const [file, text, name] of [
+      ["AdaVance_Resume_FINAL (2).pdf", "Senior Product Designer\nADA VANCE\nPortland, OR", "ADA VANCE"],
+      ["CV.pdf", "Ada Vance, MBA | ada@example.com", "Ada Vance, MBA"],
+      ["resume - ada vance.pdf", "Curriculum Vitae\nProfile", "Ada Vance"],
+      ["李明_简历.pdf", "李明\n上海", "李明"],
+      ["resume.pdf", "Portland, OR\nWork Experience", ""],
+    ] as const) assert.equal(guessName(file, text, contactDetails(text).email).name, name, file);
+  });
+
+  it("never turns one person's files into two people", () => {
+    const body = writeCv(newCv(new Random(4)), { name: "" });
+    for (const [name, mail] of [["Ada Vance", "ada.vance@example.com"], ["Ada Page", "ada.page@example.com"], ["Ada Street", "nightowl77@example.com"]] as const) {
+      for (const top of ["Contact\nPortland, Oregon", "Berlin, Germany", "Key Achievements", "New York", "Core Competencies\nTeam Player"]) {
+        const dir = temp(), contact = `${mail}\n(415) 555-0142`;
+        writeFileSync(join(dir, `${name}.txt`), `${name}\n${contact}\n${body}`);
+        writeFileSync(join(dir, "CV.txt"), `${top}\n${name}\n${contact}\n${body}`);
+        writeFileSync(join(dir, "Acme Application.txt"), `${top}\n${contact}\n${body}`);
+        const { groups } = findGroups(readFolder(dir).people);
+        assert.deepEqual(groups.filter((g) => g.strength === "strong"), [], `${name} / ${top}`);
+      }
+    }
+  });
+
+  it("is not slowed down by hostile files", () => {
+    const start = Date.now();
+    contactDetails(`references${" ".repeat(400_000)}x\n`.repeat(3));
+    contactDetails("1 ".repeat(200_000) + "a".repeat(200_000));
+    const dir = temp(), header = `<w:hdr>${paragraph("y".repeat(3_000_000))}</w:hdr>`;
+    writeFileSync(join(dir, "a.docx"), docx("Ada Vance", Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`word/header${i}.xml`, header]))));
+    readFolder(dir);
+    assert.ok(Date.now() - start < 5000, `${Date.now() - start} ms`);
+  });
+
+  it("takes the applicant's own details, not dates or a reference's phone", () => {
+    assert.deepEqual(contactDetails("Ada Vance\nada@example.com\n2015 - 2020\n05.2015 - 03.2020\nReferences\nPaul Ruiz (415) 555-0142"), { email: "ada@example.com", phone: undefined });
+    assert.equal(contactDetails("Zip 97201 | (415)\n555-0142").phone, "(415) 555-0142");
+    for (const line of ["Portland, OR 97201 (503) 555-0142", "Portland, OR 97201 503.555.0142 2015 - 2020"]) assert.match(contactDetails(line).phone ?? "", /^\(?503\)?.555.0142$/, line);
+    assert.equal(contactDetails("+44 7911 123456").phone, "+44 7911 123456");
+  });
+});
+
+it("compares a folder from the command line", () => {
+  const dir = temp();
+  mkdirSync(join(dir, "march"));
+  writeFileSync(join(dir, "Ada Vance.txt"), resume(5, "Ada Vance", "ada@example.com (415) 555-0142"));
+  writeFileSync(join(dir, "march", "Paul Ruiz.docx"), docx(resume(5, "Paul Ruiz", "paul@example.com 415-555-0142").replace(/&/g, "&amp;").replace(/</g, "&lt;")));
+  writeFileSync(join(dir, "Rita Moss.txt"), resume(6, "Rita Moss", "rita@example.com (415) 555-0199"));
+  const run = spawnSync(process.execPath, [cli, "scan", dir, "--json"], { encoding: "utf8" });
+  const { groups } = JSON.parse(run.stdout) as { groups: { strength: string; members: { name: string }[] }[] };
+  assert.deepEqual(groups.map((g) => [g.strength, g.members.map((m) => m.name).sort()]), [["strong", ["Ada Vance", "Paul Ruiz"]]]);
+});
+
+it("follows a spreadsheet's resume files, but not outside its folder", () => {
+  const dir = temp(), inner = join(dir, "export"), list = join(inner, "list.csv");
+  mkdirSync(inner);
+  writeFileSync(join(dir, "secret.txt"), resume(1, "Secret", ""));
+  writeFileSync(join(inner, "ada.txt"), resume(1, "Ada Vance", ""));
+  const people = parseInput("name,resume file\nAda Vance,ada.txt\nPaul Ruiz,../secret.txt\nRita Moss,missing.txt\n");
+  const unread = attachResumes(people, list);
+  assert.deepEqual(people.map((p) => !!p.resume), [true, false, false]);
+  assert.deepEqual(unread.map((u) => u.reason), ["outside the spreadsheet's folder", "not found"]);
+});

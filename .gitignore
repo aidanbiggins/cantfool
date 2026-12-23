@@ -1,0 +1,4 @@
+node_modules/
+dist/
+cantfool-*.html
+.DS_Store

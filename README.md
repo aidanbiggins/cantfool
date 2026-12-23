@@ -1,0 +1,176 @@
+# cantfool
+
+**Find job applicants who are secretly the same operation, and see exactly why.**
+
+Some fake applicants come in groups: one operator, one laptop, one resume rewritten six times under six names. Each application looks fine alone. The connection only shows when you compare them.
+
+cantfool compares them. It runs on your computer, needs no account or API key, and shows its evidence for every connection it reports.
+
+```bash
+npx cantfool demo
+```
+
+![Six applicants on the left, linked by lines to the resume, devices, phone and reference they share](docs/evidence-graph.png)
+
+**Use at your own risk.** This is a published side project, not a product. There is no support and no promise of updates.
+
+The demo hides six connected applicants among 80 others, some of whom look guilty and aren't: relatives on one laptop, clients of one resume coach, strangers at a library computer. Everyone in it is invented.
+
+You need [Node.js](https://nodejs.org) 22 or newer.
+
+## Check your own applicants
+
+### A folder of resumes
+
+```bash
+npx cantfool scan /path/to/resumes --html report.html
+```
+
+It reads PDF, Word (`.docx`) and text files, takes each person's name, email and phone from their resume, and compares everyone. PDFs need the free program `pdftotext`:
+
+| | |
+|---|---|
+| macOS | `brew install poppler` |
+| Linux | `sudo apt install poppler-utils` |
+| Windows | `winget install oschwartz10612.Poppler` |
+
+Files it can't read, such as scans, are listed. They are never counted as evidence.
+
+### A spreadsheet
+
+If your application form records devices, networks or references, a list finds more:
+
+```bash
+npx cantfool scan applicants.csv --html report.html
+```
+
+CSV, a JSON array or JSON lines. Only a name is required. Each extra column lets it check more. There is an [example](examples/applicants.csv) to copy.
+
+| Column | Example |
+|---|---|
+| `name`, or `first name` and `last name` | Ada Vance |
+| `id` | A-1042 |
+| `email`, `phone` | |
+| `resume`, or `resume file` | The resume as plain text, or a file next to the spreadsheet |
+| `resume author` | The author field of the file |
+| `ip`, `device` | From your application form |
+| `references` | Emails, phones or names, separated by `;` |
+
+Save spreadsheets as "CSV UTF-8", with phone numbers formatted as text.
+
+It says which checks it couldn't run because the data wasn't there.
+
+If applicants share something for a good reason, say so:
+
+```bash
+npx cantfool scan applicants.csv --ignore agency.example --ignore "+1 415 555 0142"
+```
+
+## Set it up with Claude Code
+
+If you'd rather not do this by hand, paste this into Claude Code:
+
+```text
+Help me check a list of job applicants with cantfool (https://github.com/aidanbiggins/cantfool).
+1. Check that I have Node.js 22 or newer. If not, tell me how to install it.
+2. Run "npx cantfool demo" and explain the result.
+3. Read README.md and docs/LIMITS.md in that repository.
+4. Ask me whether I have a folder of resumes or a spreadsheet, and where it is. For a folder, check
+   that pdftotext is installed. For a spreadsheet, look only at its column names, not at the people
+   in it, and tell me which columns to rename in a copy. Don't open the resumes.
+5. Give me the scan command so I can run it myself, and explain how to read the report.
+Never upload the file, never commit it, and never suggest rejecting someone because of a result.
+```
+
+## How it decides
+
+There is no model and no hidden score. Shared evidence is worth points:
+
+| Evidence | Points | Family |
+|---|---|---|
+| Same email or phone | 3 | Contact details |
+| Same device | 3 | Device and network |
+| Same network | 1 | Device and network |
+| At least half of the resume's lines match | 3 | Resume |
+| At least 35% of the lines match | 2 | Resume |
+| Same resume author, not the applicant | 1 | Resume |
+| Each shared reference, up to two | 1 | References |
+
+1. Each family counts once, at its highest value. A shared laptop implies a shared network, so that's one fact, not two.
+2. Three points link two applicants. Linked applicants form a group.
+3. A member has **strong** evidence when at least two families, worth four points or more, tie them to the group, and one of them is contact details or a device or network. Anything less is **limited**: worth a question, not a finding.
+4. One home or one office explains a shared phone, network and resume author. So strong evidence also needs a copied resume, a shared reference, or the same three or more people sharing both a phone or email and a device.
+
+Other rules protect people who did nothing wrong:
+
+- Networks, resume authors and references shared by more than ten people are ignored.
+- Three similar lines are not a copied resume, unless the whole text is the same. In real resumes, strangers often share that many.
+- Wording that appears in many resumes, such as a template, loses weight.
+- Up to three people who seem to have the same family name are treated as relatives when they share a phone or laptop, unless they also share a resume.
+- One person applying twice is one person, also when they write "Sam" once and "Samuel, MBA" the next time. Names are compared in any script.
+- When a ring copies a stranger's resume, the stranger stays in the limited tier.
+
+All of it is in [`src/detect.ts`](src/detect.ts).
+
+## How well it works
+
+Tested on 9,400 invented applicants, 1,280 of them in rings, using random seeds that weren't used for tuning:
+
+| What counts as flagged | Precision | Recall |
+|---|---|---|
+| **Strong evidence** | 87% | 58% |
+| Strong or limited evidence | 75% | 89% |
+| Baseline: same email, phone or device | 68% | 78% |
+
+In plain terms: of the people marked strong, 13% were innocent, and 42% of ring members weren't marked strong.
+
+- **It misses careful operators.** With new devices, new phones and freshly written resumes, there's nothing to find.
+- **It wrongly flags a staffing agency that applies for everyone from one laptop**, until you add the agency with `--ignore`. That looks exactly like a ring.
+
+These numbers come from scenarios written for this project, so they show how the rules behave, not how often you'll see each case. Real applicants will differ. [Every scenario is listed](docs/results.md), and `npx cantfool bench` reproduces the table.
+
+### On real resumes
+
+Invented resumes are tidier than real ones, so the resume comparison was also run on 10,000 real, anonymized CVs from the [Djinni Recruitment Dataset](https://huggingface.co/datasets/lang-uk/recruitment-dataset-candidate-profiles-english) (MIT license, [paper](https://aclanthology.org/2024.unlp-1.2/)). They weren't used to choose the rules.
+
+It connected 46 of them, in 22 small groups, all as limited evidence. The matching lines we looked at were nearly all word-for-word copies, so these are probably people with two profiles or people who copied. The dataset doesn't say which. It has no phones, devices or networks, so this only tests resumes.
+
+### What has and hasn't been tested
+
+Tested: the automated tests on Linux, macOS and Windows with Node 22, 24 and 26, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The `.docx` files were not saved by Word itself.
+
+Not tested: a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took about 30 seconds and 0.6 GB of memory.
+
+## Before you use this on real people
+
+Read [LIMITS.md](docs/LIMITS.md). In short: a connection is a reason to talk to someone, never a reason to reject them.
+
+## Use it as a library
+
+```bash
+npm install cantfool
+```
+
+```ts
+import { findGroups } from "cantfool";
+
+const { groups } = findGroups([
+  { id: "1", name: "Ada Vance", phone: "+1 415 555 0142", device: "d18a77" },
+  { id: "2", name: "Paul Ruiz", phone: "(415) 555-0142", device: "d18a77" },
+  { id: "3", name: "Rita Moss", phone: "415.555.0142", device: "d18a77" },
+]);
+groups[0].strength; // "strong"
+```
+
+## Contribute
+
+The most useful contribution is an innocent situation that cantfool gets wrong. Add it to `INNOCENT` in [`src/synthetic.ts`](src/synthetic.ts), run `npm run bench`, and open a pull request even if the numbers get worse. Never include real applicant data.
+
+```bash
+git clone https://github.com/aidanbiggins/cantfool.git
+cd cantfool
+npm install
+npm test
+```
+
+There are no runtime dependencies. MIT license.

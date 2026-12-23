@@ -1,0 +1,189 @@
+import { isIPv4, isIPv6 } from "node:net";
+import { bareName, givenNameFirst, isVariant, preferredName } from "./names.js";
+
+const LATIN: Record<string, string> = { ł: "l", ø: "o", đ: "d", ð: "d", þ: "th", ß: "ss", æ: "ae", œ: "oe", ı: "i" };
+
+/** Applicants control these fields. No real one is longer than this. */
+const limit = (text: string) => text.slice(0, 500);
+
+/** Lowercase, strip Latin accents, keep every other script intact. */
+export function fold(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFC")
+    .replace(/[łøđðþßæœı]/g, (c) => LATIN[c] ?? c);
+}
+
+export function nameTokens(name: string): string[] {
+  return fold(bareName(limit(name)))
+    .replace(/['’`.]/g, "")
+    .split(/[^\p{L}\p{M}]+/u)
+    .filter(Boolean);
+}
+
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+function script(name: string): string {
+  if (CJK.test(name)) return "cjk";
+  for (const s of ["Latin", "Cyrillic", "Arabic", "Devanagari", "Greek", "Hebrew", "Thai"]) {
+    if (new RegExp(`\\p{Script=${s}}`, "u").test(name)) return s;
+  }
+  return "other";
+}
+
+/**
+ * Could these be one person? "unknown" means the names are in different
+ * scripts (李明 / Li Ming), where a mismatch tells us nothing.
+ */
+export function samePerson(a: string, b: string): "yes" | "no" | "unknown" {
+  const alsoA = preferredName(limit(a)), alsoB = preferredName(limit(b));
+  const plain = compareNames(a, b);
+  if (plain !== "no") return plain;
+  return (alsoA && compareNames(alsoA, b) === "yes") || (alsoB && compareNames(a, alsoB) === "yes") ? "yes" : "no";
+}
+
+function compareNames(a: string, b: string): "yes" | "no" | "unknown" {
+  const ta = nameTokens(givenNameFirst(limit(a)));
+  const tb = nameTokens(givenNameFirst(limit(b)));
+  if (!ta.length || !tb.length) return "unknown";
+  if (script(a) !== script(b)) return "unknown";
+  if (script(a) === "cjk") {
+    const spell = (t: string[]) => [t.join(""), [...t].reverse().join("")];
+    return spell(ta).some((s) => spell(tb).includes(s)) ? "yes" : "no";
+  }
+  const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  const matches = (x: string, y: string) => x === y || (x.length === 1 && y.startsWith(x)) || (y.length === 1 && x.startsWith(y));
+  const rest = [...long];
+  const familyName = long.at(-1);
+  let full = 0, variant = false;
+  for (const token of short) {
+    const i = rest.findIndex((t) => matches(token, t));
+    if (i < 0) {
+      // Sam and Samuel, but not in the last word: Ada Frank and Ada Francis are two people
+      const j = rest.findIndex((t) => t !== familyName && isVariant(token, t));
+      if (j < 0 || variant || token === short.at(-1)) return "no";
+      variant = true;
+      rest.splice(j, 1);
+      continue;
+    }
+    if (token.length > 1 && rest[i]!.length > 1) full++;
+    rest.splice(i, 1);
+  }
+  // "J. S." proves nothing, and one shared word is not a name
+  if (full === 0) return "no";
+  // "Ada Vance Paul Ruiz" must not pass for both Ada Vance and Paul Ruiz
+  if (ta.length !== tb.length && !matches(ta[0]!, tb[0]!) && !isVariant(ta[0]!, tb[0]!)) return "no";
+  return short.length > 1 || long.length === 1 ? "yes" : "unknown";
+}
+
+const VIETNAMESE = new Set("nguyen tran le pham hoang huynh phan vu vo dang bui do ho ngo duong ly".split(" "));
+
+/**
+ * Words that may be this person's family name. Word order differs between
+ * cultures, so this can be more than one, and it can miss (see LIMITS.md).
+ */
+export function surnames(name: string, given?: string): Set<string> {
+  const own = given ? nameTokens(given).join(" ") : "";
+  if (own) return new Set([own]);
+  const [family, ...after] = bareName(limit(name)).split(",");
+  if (after.length && nameTokens(family!).length) return new Set([nameTokens(family!).join(" ")]);
+  const tokens = nameTokens(name);
+  if (!tokens.length) return new Set();
+  if (CJK.test(name)) return new Set(tokens.length > 1 ? [tokens[0]!, tokens.at(-1)!] : [[...tokens[0]!][0]!]);
+  // Петров and Петрова
+  const out = new Set([tokens.at(-1)!.replace(/(?<=[ое]в|ин)а$/, "")]);
+  if (VIETNAMESE.has(tokens[0]!)) out.add(tokens[0]!);
+  return out;
+}
+
+const JUNK = new Set(["", "na", "none", "null", "undefined", "unknown", "nil", "test", "0", "-", "no", "tbd"]);
+const isJunk = (value: string) => JUNK.has(value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
+
+export function email(raw: string | undefined): string | null {
+  const value = limit(raw ?? "").trim().toLowerCase();
+  const at = value.lastIndexOf("@");
+  if (at < 1 || !value.slice(at + 1).includes(".")) return null;
+  let local = value.slice(0, at).split("+")[0]!;
+  let domain = value.slice(at + 1);
+  if (domain === "googlemail.com") domain = "gmail.com";
+  if (domain === "gmail.com") local = local.replace(/\./g, "");
+  if (!local || /^(none|noemail|no-?reply|na|test)$/.test(local)) return null;
+  return `${local}@${domain}`;
+}
+
+/** Excel turns long phone numbers into this, and the lost digits make strangers match. */
+export const isMangledPhone = (raw: string) => /\d[eE]\+?\d{1,2}\s*$/.test(limit(raw));
+
+export function phone(raw: string | undefined): string | null {
+  if (raw && isMangledPhone(raw)) return null;
+  let digits = limit(raw ?? "").replace(/(ext|x)\.?\s*\d+\s*$/i, "").replace(/\D/g, "").replace(/^00/, "");
+  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+  if (digits.length < 7 || digits.length > 15) return null;
+  if (/^(\d)\1+$/.test(digits) || "01234567890".includes(digits)) return null;
+  return digits;
+}
+
+export function ip(raw: string | undefined): string | null {
+  let value = raw?.trim().toLowerCase() ?? "";
+  if (value.startsWith("::ffff:") && isIPv4(value.slice(7))) value = value.slice(7);
+  if (isIPv4(value)) {
+    const [a, b] = value.split(".").map(Number) as [number, number];
+    const reserved =
+      a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+    return reserved ? null : value;
+  }
+  if (!isIPv6(value) || value === "::" || value === "::1" || /^f[cde]/.test(value)) return null;
+  // Households get a /64, and devices rotate the rest
+  const [head = "", tail] = value.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const all = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return all.slice(0, 4).map((h) => h.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+
+export function device(raw: string | undefined): string | null {
+  const value = raw?.trim() ?? "";
+  return isJunk(value) || value.length < 4 || /^[0\W_]+$/.test(value) ? null : value;
+}
+
+const DEFAULT_AUTHORS =
+  /^(microsoft( office| word)?( user)?|adobe( acrobat)?|wps( office)?|template|desktop|laptop|office user|user\d*|admin(istrator)?|owner|author|canva|python-docx|libreoffice|openoffice|apache poi|un-named|windows user|pc|home|hp|dell|lenovo|acer|asus|resume|cv)$/;
+
+export function author(raw: string | undefined): string | null {
+  const value = nameTokens(raw ?? "").join(" ");
+  return isJunk(value) || value.length < 3 || DEFAULT_AUTHORS.test(value) ? null : value;
+}
+
+/** "Available upon request" and the like. Shared by millions, so never evidence. */
+const NOT_A_REFERENCE = /\b(available|request|requested|provided?|furnish(ed)?|supplied|supply|applicable|none|object)\b/;
+
+export function reference(input: string): string | null {
+  const raw = limit(input);
+  const byEmail = email(raw.match(/[^\s<>,;()@]+@[^\s<>,;()@]+/)?.[0]);
+  if (byEmail) return byEmail;
+  const byPhone = phone(raw.match(/\+?\d[\d\s().-]{6,30}\d/)?.[0]);
+  if (byPhone) return byPhone;
+  const tokens = nameTokens(raw);
+  if (tokens.join("").length < 5 || NOT_A_REFERENCE.test(tokens.join(" "))) return null;
+  return tokens.length >= 2 ? tokens.join(" ") : null;
+}
+
+/** Remove control and bidirectional characters: input is untrusted and gets printed. */
+export function clean(text: string): string {
+  return text.replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+export function mask(kind: string, value: string): string {
+  if (value.includes("@")) {
+    const [local = "", domain = ""] = value.split("@");
+    return clean(`${local.slice(0, 2)}…@${domain}`);
+  }
+  if (/^\d{7,15}$/.test(value)) return `…${value.slice(-4)}`;
+  if (kind === "device") return clean(`${value.slice(0, 4)}…`);
+  if (kind === "ip") return value.includes(":") ? value : value.replace(/\.\d+$/, ".x");
+  return clean(value);
+}

@@ -1,0 +1,26 @@
+{
+  "name": "cantfool",
+  "version": "0.1.0",
+  "description": "Explainable detector for coordinated fake job applicants. Runs on your machine, no accounts or API keys.",
+  "license": "MIT",
+  "homepage": "https://github.com/aidanbiggins/cantfool#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/aidanbiggins/cantfool.git" },
+  "bugs": "https://github.com/aidanbiggins/cantfool/issues",
+  "type": "module",
+  "bin": { "cantfool": "dist/src/cli.js" },
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": { ".": { "types": "./dist/src/index.d.ts", "default": "./dist/src/index.js" } },
+  "files": ["dist/src", "docs", "examples"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test \"dist/test/*.test.js\"",
+    "demo": "tsc && node dist/src/cli.js demo",
+    "scan": "tsc && node dist/src/cli.js scan",
+    "bench": "tsc && node dist/src/cli.js bench",
+    "prepare": "tsc"
+  },
+  "keywords": ["hiring", "recruiting", "fraud-detection", "entity-resolution", "duplicate-detection", "minhash", "graph", "explainable"],
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" }
+}

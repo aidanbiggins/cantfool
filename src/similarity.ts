@@ -1,0 +1,189 @@
+import { clean, fold, nameTokens } from "./normalize.js";
+
+/** Wording found in more resumes than this is boilerplate and loses weight. */
+const COMMON = 10;
+/** Compare a line with at most this many others that share a word pair. Enough to chain a large group together. */
+const MAX_COMPARED = 60;
+/** Far beyond any real resume. Applicants control this text. */
+const MAX_CHARS = 60_000;
+/** Two lines say the same thing when this much of their weighted wording agrees. */
+const SAME_LINE = 0.4;
+const MIN_WORDS = 6;
+const MIN_LINES = 5;
+/**
+ * Fewer matching lines than this is not a copy, however short the resume. In real
+ * resumes, strangers often share two or three: a certificate, a course project, a
+ * stock phrase.
+ */
+const MIN_MATCHED = 4;
+/** Shorter texts are too generic to compare even when identical. */
+const MIN_TEXT = 15;
+
+export interface Resume { lines: Line[]; words: string[] }
+/** Long enough to compare with others at all. */
+export const isUsable = (r: Resume) => r.words.length >= MIN_TEXT;
+
+export interface Line { text: string; words: string[] }
+
+export interface Copy {
+  a: number;
+  b: number;
+  /** Share of the shorter resume's lines that also appear in the other, 0-1. */
+  overlap: number;
+  matched: number;
+  /** The clearest matching line, as written in each resume. */
+  example: [string, string];
+}
+
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+
+/**
+ * Split a resume into statements. Short ones, such as headings, are left out.
+ */
+export function readResume(text: string, name: string): Resume {
+  const resume = text.slice(0, MAX_CHARS);
+  const wrapped = /\p{Lu}/u.test(resume) ? /([\p{Ll},])[ \t]*\r?\n[ \t]*(?=\p{Ll})/gu : /(?!)/g;
+  const own = new Set(nameTokens(name));
+  const statements = resume
+    .replace(/[^\s@]{1,64}@[^\s@]{1,200}|https?:\/\/\S+|(?:www\.|linkedin\.com|github\.com)\S*|\+?\d[\d\s().-]{7,30}\d/g, " ")
+    // Rejoin lines that a PDF wrapped in the middle of a sentence
+    .replace(wrapped, "$1 ")
+    .split(/\r?\n|[•●▪◦‣]|(?<=[.;!?])\s+|[。；！？।]/u);
+  const lines = new Map<string, Line>();
+  const all: string[] = [];
+  for (const statement of statements) {
+    const words = (fold(statement).match(/[\p{L}\p{M}\p{N}+#]+/gu) ?? [])
+      .flatMap((w) => (NO_SPACES.test(w) ? [...w] : [w]))
+      .filter((w) => !own.has(w));
+    all.push(...words);
+    // Repeating a line adds nothing
+    // "W O R K  E X P E R I E N C E" is one heading, not fourteen words
+    if (words.filter((w) => w.length > 1 || NO_SPACES.test(w)).length < MIN_WORDS || lines.has(words.join(" "))) continue;
+    lines.set(words.join(" "), { text: clean(statement).slice(0, 300).replace(/^[-*–·]\s*/, ""), words });
+  }
+  return { lines: [...lines.values()], words: all };
+}
+
+/**
+ * Describe each line by its nearby word pairs, as numbers: a few thousand resumes
+ * have millions of them. Pairs survive small edits: swapping one word in fourteen
+ * changes few of them.
+ */
+function pairIndex(lines: { doc: number; line: Line }[]) {
+  const wordIds = new Map<string, number>(), pairIds = new Map<number, number>();
+  const pairs = lines.map(({ line }) => {
+    const words = line.words.map((w) => {
+      let id = wordIds.get(w);
+      if (id === undefined) wordIds.set(w, (id = wordIds.size));
+      return id;
+    });
+    const own = new Set<number>();
+    for (let i = 0; i < words.length; i++) {
+      for (let j = i + 1; j <= i + 3 && j < words.length; j++) {
+        const key = words[i]! * 2 ** 26 + words[j]!;
+        let id = pairIds.get(key);
+        if (id === undefined) pairIds.set(key, (id = pairIds.size));
+        own.add(id);
+      }
+    }
+    return Uint32Array.from(own);
+  });
+  const size = pairIds.size, docs = new Uint32Array(size), last = new Int32Array(size).fill(-1);
+  // The lines that contain pair p are where[start[p]] up to where[start[p + 1]]
+  const start = new Uint32Array(size + 1);
+  pairs.forEach((own, i) => {
+    for (const p of own) {
+      start[p + 1]!++;
+      if (last[p] !== lines[i]!.doc) { docs[p]!++; last[p] = lines[i]!.doc; }
+    }
+  });
+  for (let p = 0; p < size; p++) start[p + 1]! += start[p]!;
+  const where = new Uint32Array(start[size]!), next = start.slice();
+  pairs.forEach((own, i) => { for (const p of own) where[next[p]!++] = i; });
+  return { pairs, docs, start, where };
+}
+
+/** Find resumes that reuse each other's lines, including lightly reworded ones. */
+export function findCopies(resumes: (Resume | null)[], minOverlap: number): Copy[] {
+  const docs = resumes.map((r) => r?.lines ?? null);
+  const copies: Copy[] = [];
+  // Word-for-word copies, whatever their layout or length
+  const exact = new Map<string, number>();
+  resumes.forEach((r, i) => {
+    if (!r || !isUsable(r)) return;
+    const text = r.words.join(" ");
+    const first = exact.get(text);
+    if (first === undefined) exact.set(text, i);
+    else {
+      const line = r.lines[0]?.text ?? text.slice(0, 200);
+      copies.push({ a: first, b: i, overlap: 1, matched: r.lines.length, example: [line, line] });
+    }
+  });
+
+  const lines: { doc: number; line: Line }[] = [];
+  docs.forEach((doc, i) => { if (doc && doc.length >= MIN_LINES) for (const line of doc) lines.push({ doc: i, line }); });
+
+  const { pairs, docs: docsWith, start, where } = pairIndex(lines);
+  const linesWith = (p: number) => start[p + 1]! - start[p]!;
+  const weight = (p: number) => Math.min(1, COMMON / docsWith[p]!);
+  const mass = pairs.map((own) => own.reduce((sum, p) => sum + weight(p), 0));
+  // A line everyone has, such as a template's opening paragraph, counts for little
+  const importance = pairs.map((own, i) => mass[i]! / own.length);
+  const total = new Map<number, number>();
+  lines.forEach(({ doc }, i) => total.set(doc, (total.get(doc) ?? 0) + importance[i]!));
+
+  const done = new Set(copies.map((c) => c.a * docs.length + c.b));
+  const ties = new Set<number>();
+  const seen = new Map<number, number>();
+  const inOther = new Int32Array(docsWith.length).fill(-1);
+  // One resume at a time, because most pairs of resumes share a line and few share many
+  for (let i = 0; i < lines.length; ) {
+    const a = lines[i]!.doc, best = new Map<number, Map<number, { score: number; other: number }>>();
+    for (; lines[i]?.doc === a; i++) {
+      seen.clear();
+      // Everyday word pairs only matter for lines that have little else, such as
+      // one that a hundred people copied. Skipping them otherwise keeps this fast.
+      let rare = 0;
+      for (const p of pairs[i]!) if (linesWith(p) <= MAX_COMPARED) rare++;
+      const enoughRare = rare >= 4;
+      for (const p of pairs[i]!) {
+        const count = linesWith(p);
+        if (count < 2 || (enoughRare && count > MAX_COMPARED)) continue;
+        const w = weight(p), end = start[p]! + Math.min(count, MAX_COMPARED);
+        for (let k = start[p]!; k < end; k++) {
+          const j = where[k]!;
+          if (lines[j]!.doc !== a) seen.set(j, (seen.get(j) ?? 0) + w);
+        }
+      }
+      for (const [j, sum] of seen) {
+        if (sum < mass[i]! * 0.12) continue;
+        let shared = 0;
+        for (const p of pairs[j]!) inOther[p] = j;
+        for (const p of pairs[i]!) if (inOther[p] === j) shared += weight(p);
+        const score = (2 * shared) / (mass[i]! + mass[j]!);
+        if (score < SAME_LINE) continue;
+        const b = lines[j]!.doc, matches = best.get(b) ?? new Map<number, { score: number; other: number }>();
+        if ((matches.get(i)?.score ?? 0) < score) matches.set(i, { score, other: j });
+        best.set(b, matches);
+      }
+    }
+    for (const [b, matches] of best) {
+      const ta = total.get(a)!, tb = total.get(b)!;
+      // Judge from the shorter resume, once per pair
+      if (ta > tb || (ta === tb && a > b && ties.has(b * docs.length + a))) continue;
+      if (ta === tb) ties.add(a * docs.length + b);
+      if (done.has(a * docs.length + b) || done.has(b * docs.length + a)) continue;
+      let sum = 0, top = -1, pick: [string, string] = ["", ""];
+      for (const [m, { score, other }] of matches) {
+        sum += importance[m]!;
+        const pair: [string, string] = [lines[m]!.line.text, lines[other]!.line.text];
+        // A long, reworded sentence shows more than a list or an identical line
+        const value = (score + (pair[0] !== pair[1] ? 0.5 : 0)) * importance[m]! * Math.min(1, pairs[m]!.length / 30);
+        if (value > top) { top = value; pick = pair; }
+      }
+      const overlap = sum / ta;
+      if (overlap >= minOverlap && matches.size >= MIN_MATCHED) copies.push({ a, b, overlap: Math.min(1, overlap), matched: matches.size, example: pick });
+    }
+  }
+  return copies;
+}
