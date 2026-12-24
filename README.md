@@ -30,7 +30,9 @@ The terminal version needs [Node.js](https://nodejs.org) 22.13 or newer.
 npx cantfool scan /path/to/resumes --html report.html
 ```
 
-It reads PDF, Word (`.docx`) and text files, takes each person's name, email and phone from their resume, and compares everyone.
+It reads PDF, Word (`.docx`), `.odt` and text files, also inside a `.zip` file, takes each person's name, email and phone from their resume, and compares everyone.
+
+If your hiring system gave you a `.zip` file, scan it as it is: `npx cantfool scan resumes.zip`. Nothing is unpacked to your disk.
 
 Files it can't read, such as scans, are listed. They are never counted as evidence.
 
@@ -135,7 +137,7 @@ It connected 46 of them, in 22 small groups, all as limited evidence. The matchi
 
 ### What has and hasn't been tested
 
-Tested: the automated tests on Linux, macOS and Windows with Node 22, 24 and 26, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. It was also run on public test files from other projects: 469 Word files, 308 of them saved by Word itself, and 1,876 PDFs, many of them made to break PDF readers. For 453 of the Word files it found what macOS finds. Only 15 PDFs saved by Word had enough text to compare, and those matched. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
+Tested: the automated tests on Linux and Windows with Node 22, 24 and 26 and on macOS with Node 24, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. It was also run on public test files from other projects: 469 Word files, 308 of them saved by Word itself, and 1,876 PDFs, many of them made to break PDF readers. For 453 of the Word files it found what macOS finds. For 132 of 137 `.odt` files it found what macOS finds. Only 15 PDFs saved by Word had enough text to compare, and those matched. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
 
 Not tested: a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took 30 to 40 seconds and up to 1.4 GB of memory.
 
@@ -164,14 +166,7 @@ groups[0].strength; // "strong"
 
 ## Contribute
 
-The most useful contribution is an innocent situation that cantfool gets wrong. Add it to `INNOCENT` in [`src/synthetic.ts`](src/synthetic.ts), run `npm run bench`, and open a pull request even if the numbers get worse. Never include real applicant data.
-
-```bash
-git clone https://github.com/aidanbiggins/cantfool.git
-cd cantfool
-npm install
-npm test
-```
+The most useful contribution is an innocent situation that cantfool gets wrong. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to add one, and pull requests that make the numbers worse are welcome. Never include real applicant data. Report security problems [privately](SECURITY.md).
 
 `npm run site` builds the web page into `dist/site`.
 

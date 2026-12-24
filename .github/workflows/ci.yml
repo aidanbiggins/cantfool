@@ -14,8 +14,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [22, 24, 26]
+        # GitHub has few Mac machines, so one is enough
+        include:
+          - { os: macos-latest, node: 24 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,5 +28,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run site
-      # The published numbers must be the ones this code produces
+      # The published numbers must be the ones this code produces. If this fails, run: npm run bench:save
       - run: node dist/src/cli.js bench | diff - docs/results.md

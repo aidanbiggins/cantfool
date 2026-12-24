@@ -3,7 +3,7 @@ import { renderBody, renderHtml, trace } from "../src/html.js";
 import { decodeTable, readTable } from "../src/input.js";
 import { clean } from "../src/normalize.js";
 import { readPdf, type PdfJs } from "../src/pdf.js";
-import { fillResumes, readResumes, TimeoutError, unreadSummary, type PdfReader, type Source } from "../src/resume.js";
+import { fillResumes, openZips, readResumes, TimeoutError, unreadSummary, type PdfReader, type Source } from "../src/resume.js";
 import { demoPopulation } from "../src/synthetic.js";
 import type { Applicant } from "../src/types.js";
 
@@ -68,27 +68,37 @@ type Dropped = { file: File; path: string };
 async function check(files: Dropped[]): Promise<void> {
   files = files.filter(({ path }) => !path.split("/").some((part) => /^[.~]/.test(part))).sort((a, b) => (a.path < b.path ? -1 : 1));
   if (!files.length) return say("There are no files in there.", true);
-  const sources: Source[] = files.map(({ file, path }) => ({ file: path, size: file.size, bytes: async () => new Uint8Array(await file.arrayBuffer()) }));
-  const tables = sources.filter((s) => /\.(csv|tsv|jsonl?)$/i.test(s.file));
+  const given: Source[] = files.map(({ file, path }) => ({ file: path, size: file.size, bytes: async () => new Uint8Array(await file.arrayBuffer()) }));
+  say("Reading…");
+  const { sources, unread: zips } = await openZips(given);
+  // Next to resumes, a JSON file is probably something else from the hiring system
+  const isResume = (s: Source) => /\.(pdf|docx|odt|txt|md)$/i.test(s.file);
+  const tables = sources.filter((s) => (sources.some(isResume) ? /\.[ct]sv$/i : /\.(csv|tsv|jsonl?)$/i).test(s.file));
   if (tables.length > 1) return say("Choose one spreadsheet at a time.", true);
   note = undefined;
   try {
     const notes: string[] = [];
     if (tables[0]) {
       const table = readTable(decodeTable(await tables[0].bytes()));
+      const named = new Set<Source>();
       const folder = tables[0].file.replace(/[^/]*$/, "");
       const unread = await fillResumes(table.people, (name) => {
         const path = name.replace(/\\/g, "/").replace(/^\.\//, "");
         const found = sources.find((s) => s.file === folder + path) ?? sources.find((s) => s.file === path);
         if (!found) throw new Error("not dropped together with the spreadsheet");
+        named.add(found);
         return found;
       }, pdfReader);
       people = table.people;
+      const left = sources.filter((s) => isResume(s) && !named.has(s)).length;
+      if (left) notes.push(`Not checked: ${left} ${left === 1 ? "resume" : "resumes"} that the spreadsheet doesn't name in a "resume file" column. To compare the resumes themselves, drop them without the spreadsheet.`);
       if (table.unused.length) notes.push(`Columns not used: ${table.unused.slice(0, 20).map(clean).join(", ")}`);
+      unread.push(...zips);
       if (unread.length) notes.push(unreadSummary(unread));
     } else {
       const read = await readResumes(sources, pdfReader, (done) => say(`Reading ${done + 1} of ${sources.length}…`));
       people = read.people;
+      read.unread.push(...zips);
       if (read.unread.length) notes.push(unreadSummary(read.unread));
       if (!people.length) return say(notes.join("\n") || "No applicants found.", true);
     }

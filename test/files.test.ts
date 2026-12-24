@@ -11,6 +11,7 @@ import { pageLines } from "../src/pdf.js";
 import { contactDetails, guessName } from "../src/resume.js";
 import { findGroups } from "../src/detect.js";
 import { parseInput } from "../src/input.js";
+import { zipEntries } from "../src/zip.js";
 import { Random, newCv, writeCv } from "../src/synthetic.js";
 
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
@@ -18,16 +19,16 @@ const temp = () => mkdtempSync(join(tmpdir(), "cantfool-files-"));
 const resume = (seed: number, name: string, contact: string) => `${name}\n${contact}\n${writeCv(newCv(new Random(seed)), { name: "" })}`;
 
 /** The smallest zip that Word's format needs. */
-function zip(files: Record<string, string>): Buffer {
+function zip(files: Record<string, string | Buffer>): Buffer {
   const locals: Buffer[] = [], central: Buffer[] = [];
   let offset = 0;
   for (const [name, body] of Object.entries(files)) {
     const data = deflateRawSync(body), local = Buffer.alloc(30), entry = Buffer.alloc(46);
-    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(data.length, 18); local.writeUInt16LE(name.length, 26);
-    entry.writeUInt32LE(0x02014b50, 0); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(data.length, 20); entry.writeUInt16LE(name.length, 28); entry.writeUInt32LE(offset, 42);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(data.length, 18); local.writeUInt16LE(Buffer.byteLength(name), 26);
+    entry.writeUInt32LE(0x02014b50, 0); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(data.length, 20); entry.writeUInt32LE(body.length, 24); entry.writeUInt16LE(Buffer.byteLength(name), 28); entry.writeUInt32LE(offset, 42);
     locals.push(local, Buffer.from(name), data);
     central.push(entry, Buffer.from(name));
-    offset += 30 + name.length + data.length;
+    offset += 30 + Buffer.byteLength(name) + data.length;
   }
   const end = Buffer.alloc(22), directory = Buffer.concat(central);
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
@@ -197,4 +198,95 @@ it("follows a spreadsheet's resume files, but not outside its folder", async () 
   const unread = await attachResumes(people, list);
   assert.deepEqual(people.map((p) => !!p.resume), [true, false, false]);
   assert.deepEqual(unread.map((u) => u.reason), ["outside the spreadsheet's folder", "not found"]);
+});
+
+describe("zip files", () => {
+  const people = { "Ada Vance.txt": resume(5, "Ada Vance", "ada@example.com (415) 555-0142"), "march/Paul Ruiz.docx": docx(resume(5, "Paul Ruiz", "paul@example.com 415-555-0142").replace(/&/g, "&amp;").replace(/</g, "&lt;")) };
+
+  it("reads the resumes in a zip file, on its own or in a folder", async () => {
+    const dir = temp(), file = join(dir, "export.zip");
+    writeFileSync(file, zip({ ...people, "李明.txt": resume(6, "李明", "li@example.com"), "march/": "", "__MACOSX/._Ada Vance.txt": "x", "photo.jpg": "x", "list.csv": "name", "more.zip": zip({ "a.txt": "x" }) }));
+    for (const path of [file, dir]) {
+      const found = await readFolder(path);
+      assert.deepEqual(found.people.map((p) => [p.id, p.name]), [["export.zip/Ada Vance.txt", "Ada Vance"], ["export.zip/march/Paul Ruiz.docx", "Paul Ruiz"], ["export.zip/李明.txt", "李明"]]);
+      assert.deepEqual(found.unread, [{ file: "export.zip/photo.jpg", reason: ".jpg files are not supported" }, { file: "export.zip/list.csv", reason: "a spreadsheet is checked on its own, so scan the .csv file itself" }, { file: "export.zip/more.zip", reason: "a .zip file inside another one is not opened" }]);
+      assert.deepEqual(findGroups(found.people).groups.map((g) => g.strength), ["strong"]);
+    }
+    const run = spawnSync(process.execPath, [cli, "scan", file], { encoding: "utf8" });
+    assert.match(run.stdout, /3 applicants checked/);
+  });
+
+  it("survives damaged and hostile zip files", async () => {
+    const dir = temp(), good = zip(people), random = new Random(3);
+    writeFileSync(join(dir, "bad.zip"), "PK not really");
+    writeFileSync(join(dir, "empty.zip"), zip({}));
+    writeFileSync(join(dir, "bomb.zip"), zip({ "bomb.txt": "x".repeat(30_000_000) }));
+    // It claims to be small
+    const liar = zip({ "liar.txt": "x".repeat(30_000_000) });
+    liar.writeUInt32LE(10, liar.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 24);
+    writeFileSync(join(dir, "liar.zip"), liar);
+    const locked = zip({ "locked.txt": people["Ada Vance.txt"] });
+    locked.writeUInt16LE(1, locked.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 8);
+    writeFileSync(join(dir, "locked.zip"), locked);
+    const { people: none, unread } = await readFolder(dir);
+    assert.deepEqual([none, unread.map((u) => u.file).sort()], [[], ["bad.zip", "bomb.zip/bomb.txt", "empty.zip", "liar.zip/liar.txt", "locked.zip/locked.txt"]]);
+    for (let i = 0; i < 200; i++) {
+      const bytes = Buffer.from(good);
+      for (let k = 0; k < 10; k++) bytes[random.int(0, bytes.length - 1)] = random.int(0, 255);
+      const file = join(dir, "bad.zip");
+      writeFileSync(file, bytes.subarray(0, i % 2 ? bytes.length : random.int(1, bytes.length)));
+      await readFolder(file);
+    }
+  });
+
+  it("keeps every applicant when names repeat or are in an old encoding", async () => {
+    const file = join(temp(), "a.zip"), names = ["one.txt", "two.txt", "aaaa.txt", "bbbb.txt"];
+    let data = zip(Object.fromEntries(names.map((n, i) => [n, resume(i, `Ada ${["Vance", "Ruiz", "Moss", "Holt"][i]}`, "")])));
+    const swap = (from: string, to: Buffer) => { for (let at = data.indexOf(from); at >= 0; at = data.indexOf(from, at + 1)) to.copy(data, at); };
+    swap("two.txt", Buffer.from("one.txt"));
+    // 李明 and 李娜 in GBK
+    swap("aaaa.txt", Buffer.from([0xc0, 0xee, 0xc3, 0xf7])); swap("bbbb.txt", Buffer.from([0xc0, 0xee, 0xc4, 0xc8]));
+    writeFileSync(file, data);
+    const { people, unread } = await readFolder(file);
+    assert.deepEqual([people.length, new Set(people.map((p) => p.id)).size, unread], [4, 4, []]);
+    assert.equal(people[1]!.id, "a.zip/one (2).txt");
+  });
+
+  it("reads the next zip file after one with a password", async () => {
+    const dir = temp(), locked = zip(Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`${i}.txt`, "x"])));
+    for (let at = locked.indexOf("PK\x01\x02"); at >= 0; at = locked.indexOf("PK\x01\x02", at + 1)) locked.writeUInt16LE(1, at + 8);
+    writeFileSync(join(dir, "a.zip"), locked);
+    writeFileSync(join(dir, "b.zip"), zip(people));
+    const found = await readFolder(dir);
+    assert.deepEqual([found.people.length, found.unread.length, new Set(found.unread.map((u) => u.reason)).size], [2, 100, 1]);
+  });
+
+  it("never prints control characters from a file name", () => {
+    const file = join(temp(), "a.zip");
+    writeFileSync(file, zip({ ...people, "a.x\x1b[8m": "x", "b\x1b[2J.jpg": "x" }));
+    const run = spawnSync(process.execPath, [cli, "scan", file], { encoding: "utf8" });
+    assert.match(run.stderr, /files are not supported/);
+    assert.doesNotMatch(run.stdout + run.stderr, /\x1b/);
+  });
+
+  it("does not hand out a view of the whole archive", async () => {
+    const data = zip({ "a.txt": "hello" }), at = data.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+    data.writeUInt16LE(0, at + 10); // stored, not compressed
+    const body = await zipEntries(data)[0]!.read(100);
+    assert.equal(body.buffer.byteLength, body.length);
+  });
+});
+
+it("reads .odt files, without comments, deleted text or picture descriptions", async () => {
+  const file = join(temp(), "a.odt"), p = (t: string) => `<text:p text:style-name="P1">${t}</text:p>`;
+  writeFileSync(file, zip({
+    "content.xml": `<office:document-content><office:body><office:text><text:tracked-changes>${p("deleted")}</text:tracked-changes><text:h>Ada Vance</text:h>
+      ${p(`Led R&amp;D<text:s text:c="2"/>at <text:span>Example\n Company</text:span><office:annotation>${p("comment")}</office:annotation> for six years`)}<text:p/>
+      ${p(`<draw:frame><draw:text-box>${p("Box")}</draw:text-box><svg:desc>photo</svg:desc></draw:frame>One<text:tab/>two<text:line-break/>three, and hired the team that runs it today`)}</office:text></office:body></office:document-content>`,
+    "styles.xml": `<office:document-styles><office:styles><style:style/></office:styles><office:master-styles><style:header>${p("ada@example.com")}</style:header></office:master-styles></office:document-styles>`,
+    "meta.xml": "<meta:initial-creator>Gita Nash</meta:initial-creator><dc:creator>Someone Else</dc:creator>",
+  }));
+  const { text, author } = await readResumeFile(file);
+  assert.equal(author, "Gita Nash");
+  assert.deepEqual(text.split("\n").filter(Boolean), ["ada@example.com", "Ada Vance", "Led R&D  at Example Company for six years", "Box", "One\ttwo", "three, and hired the team that runs it today"]);
 });

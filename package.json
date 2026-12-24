@@ -1,6 +1,6 @@
 {
   "name": "cantfool",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Explainable detector for coordinated fake job applicants. Runs on your machine, no accounts or API keys.",
   "license": "MIT",
   "homepage": "https://aidanbiggins.github.io/cantfool/",
@@ -36,6 +36,7 @@
     "demo": "tsc && node scripts/vendor.js && node dist/src/cli.js demo",
     "scan": "tsc && node scripts/vendor.js && node dist/src/cli.js scan",
     "bench": "tsc && node dist/src/cli.js bench",
+    "bench:save": "tsc && node dist/src/cli.js bench > docs/results.md",
     "prepare": "tsc && node scripts/vendor.js",
     "site": "npm run build && tsc -p web && node scripts/site.js"
   },

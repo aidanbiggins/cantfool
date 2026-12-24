@@ -1,12 +1,18 @@
 import { readDocx } from "./docx.js";
 import type { Row } from "./input.js";
-import { email, fold, nameTokens, phone } from "./normalize.js";
+import { clean, email, fold, nameTokens, phone } from "./normalize.js";
+import { readOdt } from "./odt.js";
 import type { Applicant } from "./types.js";
+import { zipEntries } from "./zip.js";
 
 const MAX_FILE = 25_000_000;
 const MAX_TEXT = 10_000_000;
+/** For all .zip files together: as they are, unpacked, and how many files are in them. */
+const MAX_ZIP = 500_000_000, MAX_UNPACKED = 1_000_000_000, MAX_ZIPPED_FILES = 20_000;
 /** Less text than this is a scan or a photo, not a resume. */
 const MIN_CHARS = 80;
+/** More text than this, about 300 pages, isn't one either. */
+const MAX_CHARS = 1_000_000;
 
 export interface Unread { file: string; reason: string }
 export interface ResumeText { text: string; author?: string }
@@ -17,7 +23,7 @@ export type PdfReader = (data: Uint8Array) => Promise<ResumeText>;
 const baseName = (file: string) => file.split(/[\\/]/).at(-1)!;
 const extension = (file: string) => baseName(file).match(/(?<=.)\.[^.]*$/)?.[0] ?? "";
 
-/** Text and author of a PDF, Word or text file. Throws with a reason when it can't be read. */
+/** Text and author of a PDF, Word, .odt or text file. Throws with a reason when it can't be read. */
 export async function readDocument(source: Source, readPdf: PdfReader): Promise<ResumeText> {
   if (source.size > MAX_FILE) throw new Error("larger than 25 MB");
   const type = extension(source.file).toLowerCase();
@@ -25,20 +31,74 @@ export async function readDocument(source: Source, readPdf: PdfReader): Promise<
   if (type === ".txt" || type === ".md") {
     const data = await source.bytes();
     found = { text: new TextDecoder(data[0] === 0xff && data[1] === 0xfe ? "utf-16le" : "utf-8").decode(data).slice(0, MAX_TEXT) };
-  } else if (type === ".pdf" || type === ".docx") {
+  } else if (type === ".pdf" || type === ".docx" || type === ".odt") {
     const data = await source.bytes();
     try {
-      found = await (type === ".pdf" ? readPdf : readDocx)(data);
+      found = await (type === ".pdf" ? readPdf : type === ".odt" ? readOdt : readDocx)(data);
     } catch (error) {
       throw error instanceof TimeoutError ? error : new Error("damaged or protected by a password");
     }
-  } else throw new Error(type === ".doc" ? "old Word files are not supported, save them as .docx" : `${type || "nameless"} files are not supported`);
+  } else throw new Error(NOT_SUPPORTED[type] ?? (type ? `${type} files are not supported` : "files without an ending such as .pdf are not supported"));
   if (found.text.replace(/\s/g, "").length < MIN_CHARS) throw new Error("has almost no text, so it may be a scan");
+  if (found.text.length > MAX_CHARS) throw new Error("has far more text than a resume");
   // Some fonts don't say which letters they draw, so the text comes out as control characters
   if ((found.text.match(/[\0-\x08\x0e-\x1f\ufffd\ue000-\uf8ff]/g)?.length ?? 0) > found.text.length / 5) throw new Error("its text is stored in a way that can't be read");
   return found;
 }
 export class TimeoutError extends Error {}
+const NOT_SUPPORTED: Record<string, string> = {
+  ".doc": "old Word files are not supported, save them as .docx",
+  ".rtf": ".rtf files are not supported, save them as .docx",
+  ".pages": ".pages files are not supported, export them as PDF",
+  ".csv": "a spreadsheet is checked on its own, so scan the .csv file itself",
+  ".xlsx": "Excel files are not supported, save them as \"CSV UTF-8\" and scan that file",
+  ".zip": "a .zip file inside another one is not opened",
+};
+
+/** Replace each .zip file by the files in it. */
+export async function openZips(sources: Source[]): Promise<{ sources: Source[]; unread: Unread[] }> {
+  const found: Source[] = [], unread: Unread[] = [];
+  let room = MAX_ZIP, unpacked = 0, count = 0;
+  for (const source of sources) {
+    if (extension(source.file).toLowerCase() !== ".zip") { found.push(source); continue; }
+    try {
+      if ((room -= source.size) < 0) throw new Error("more than 500 MB of .zip files");
+      let entries;
+      try {
+        entries = zipEntries(await source.bytes());
+      } catch {
+        throw new Error("damaged, or a kind of .zip that is not supported");
+      }
+      // Folders, and the hidden files that macOS adds
+      entries = entries.filter((e) => !/[\\/]$/.test(e.name) && !e.name.split(/[\\/]/).some((part) => /^[.~]/.test(part)));
+      if (!entries.length) throw new Error("an empty .zip file");
+      if ((count += entries.length) > MAX_ZIPPED_FILES) throw new Error("more than 20,000 files in .zip files");
+      // Names in an old encoding can all turn into the same question marks
+      const used = new Set<string>(), copies = new Map<string, number>();
+      for (const e of entries) {
+        let name = e.name;
+        while (used.has(name)) {
+          const copy = (copies.get(e.name) ?? 1) + 1;
+          copies.set(e.name, copy);
+          name = e.name.replace(/(\.[^./\\]*)?$/, ` (${copy})$1`);
+        }
+        used.add(name);
+        found.push({ file: `${source.file}/${name}`, size: e.size,
+        bytes: async () => {
+          if (unpacked > MAX_UNPACKED) throw new Error(".zip files that unpack to more than 1 GB");
+          try {
+            return await e.read(MAX_FILE, (bytes) => { unpacked += bytes; });
+          } catch {
+            throw new Error("damaged or protected by a password");
+          }
+        } });
+      }
+    } catch (error) {
+      unread.push({ file: source.file, reason: (error as Error).message });
+    }
+  }
+  return { sources: found, unread };
+}
 
 /** Words that appear in file names and headings but not in people's names. */
 const NOT_A_NAME = new Set(
@@ -150,9 +210,13 @@ export async function fillResumes(people: Row[], find: (file: string) => Source,
   return unread;
 }
 
-/** One line per reason, so a hundred scans don't fill the screen. */
+/** One line per reason, so a hundred scans don't fill the screen. File names and endings can hold control characters. */
 export function unreadSummary(unread: Unread[]): string {
   const reasons = new Map<string, string[]>();
-  for (const { file, reason } of unread) reasons.set(reason, [...(reasons.get(reason) ?? []), file]);
+  for (const u of unread) {
+    const reason = clean(u.reason);
+    if (!reasons.has(reason)) reasons.set(reason, []);
+    reasons.get(reason)!.push(clean(u.file));
+  }
   return ["Not read, so not checked:", ...[...reasons].map(([reason, files]) => `  ${reason} (${files.length}): ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", …" : ""}`)].join("\n");
 }

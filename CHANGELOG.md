@@ -1,5 +1,15 @@
 # Changes
 
+## 0.2.2
+
+The scoring rules and the benchmark results are the same as in 0.2.1.
+
+- **`.zip` files.** Scan one directly, drop it on the web page, or leave it in a folder of resumes. Nothing is unpacked to your disk.
+- `.odt` files, as LibreOffice saves them, are read.
+- With a Node.js version that is too old, cantfool says so. Before, it called good PDFs damaged.
+- For files it can't read, it says what to save them as.
+- [CONTRIBUTING.md](https://github.com/aidanbiggins/cantfool/blob/main/CONTRIBUTING.md) shows how to add a situation it gets wrong, and `npm run bench:save` updates the published results.
+
 ## 0.2.1
 
 The benchmark results are the same as in 0.2.0.
