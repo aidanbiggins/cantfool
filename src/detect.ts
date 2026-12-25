@@ -3,7 +3,7 @@ import { findCopies, isUsable, readResume } from "./similarity.js";
 import {
   FAMILY,
   type Applicant, type Evidence, type EvidenceKind, type Family, type Group, type Member,
-  type Options, type Repeat, type Result,
+  type Options, type Repeat, type Result, type ResumePair,
 } from "./types.js";
 
 /**
@@ -35,6 +35,8 @@ export const CROWD = 10;
 /** Above this many people, link each to a few others instead of to everyone. */
 const DENSE = 60;
 const ANCHORS = 20;
+/** Pairs of resumes to show per cluster. Thirty copies of one resume make 435. */
+const MAX_PAIRS = 10;
 
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
@@ -167,12 +169,15 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
       }
     }
   }
-  for (const { a, b, overlap, example } of copies) {
+  for (const { a, b, overlap, example, matched, lines } of copies) {
     if (isSame(a, b) || twoScripts(a, b)) continue;
-    const points = overlap >= COPIED ? POINTS.resume : POINTS.resume - 1;
+    const points = overlap >= COPIED ? POINTS.resume : POINTS.resume - 1, percent = Math.round(overlap * 100);
     add(a, b, {
       points,
-      evidence: { kind: "resume", points, detail: `${Math.round(overlap * 100)}% of lines match`, key: "", applicants: [], example },
+      evidence: {
+        kind: "resume", points, detail: `${percent}% of lines match`, key: "", applicants: [], example,
+        pairs: [{ applicants: [applicants[a]!.id, applicants[b]!.id], overlap: percent, matched, lines }],
+      },
     });
   }
 
@@ -206,14 +211,18 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     push(byGroup, links.find(a), [key, items]);
   }
 
-  const isStrong = (ties: { other: number; items: Item[] }[]): boolean => {
+  /** Why these ties are only limited evidence, or null when they are strong. */
+  const weakness = (ties: { other: number; items: Item[] }[]): string | null => {
     const items = ties.flatMap((t) => t.items), best = familyPoints(items);
     // One home or one office explains a shared phone, network and resume author.
     // It takes something more: copied text, a shared reference, or the same three
     // or more people sharing both contact details and a device.
     const both = ties.filter((t) => t.items.some(({ evidence: e }) => e.kind === "device") && t.items.some(({ evidence: e }) => FAMILY[e.kind] === "contact"));
     const more = headcount(both.map((t) => t.other)) >= 2 || items.some(({ evidence: e }) => e.kind === "resume" || e.kind === "reference");
-    return more && best.size >= 2 && total(best) >= STRONG && (best.has("contact") || best.has("connection"));
+    if (best.size < 2) return "only one kind of evidence";
+    if (total(best) < STRONG) return `${total(best)} points, and strong evidence needs ${STRONG}`;
+    if (!best.has("contact") && !best.has("connection")) return "a resume and references can be copied from a stranger";
+    return more ? null : "one home or one office would explain all of it";
   };
 
   const groups: Group[] = [];
@@ -225,16 +234,18 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
       // Ada's resume was copied by a ring, and she shares a laptop with her partner, whom nobody else here
       // is tied to. That laptop says nothing about the ring, so the two facts don't add up.
       const inside = sure.filter((t) => !onlyKnows(t.other, i));
-      const strength = [inside, ...sure.map((t) => [t])].some(isStrong) ? "strong" : "limited";
+      const strong = [inside, ...sure.map((t) => [t])].some((ties) => weakness(ties) === null);
+      const points = familyPoints(all.flatMap((t) => t.items));
       return {
-        id: applicants[i]!.id, name: norm.clean(applicants[i]!.name) || "(no name)", strength,
-        families: [...familyPoints(all.flatMap((t) => t.items)).keys()],
+        id: applicants[i]!.id, name: norm.clean(applicants[i]!.name) || "(no name)", strength: strong ? "strong" : "limited",
+        families: [...points.keys()], points: Object.fromEntries(points),
+        ...(strong ? {} : { reason: weakness(all) ?? (sure.length < all.length ? "some of it may be one person under two names" : "it comes from people who aren't tied to each other") }),
       };
     });
     const evidence = mergeEvidence(applicants, who, byGroup.get(links.find(who[0]!))!, n);
     if (isHousehold(applicants, who, evidence, headcount(who))) continue;
     // One strong member has nobody to be strongly connected to
-    if (headcount(who.filter((_, k) => members[k]!.strength === "strong")) < 2) for (const m of members) m.strength = "limited";
+    if (headcount(who.filter((_, k) => members[k]!.strength === "strong")) < 2) for (const m of members) if (m.strength === "strong") { m.strength = "limited"; m.reason = "nobody else in this group has strong evidence"; }
     members.sort((a, b) => Number(b.strength === "strong") - Number(a.strength === "strong"));
     const strong = members.filter((m) => m.strength === "strong").length;
     groups.push({
@@ -268,13 +279,13 @@ function isHousehold(applicants: Applicant[], who: number[], evidence: Evidence[
 function mergeEvidence(applicants: Applicant[], who: number[], kept: [number, { evidence: Evidence }[]][], n: number): Evidence[] {
   const byKey = new Map<string, { evidence: Evidence; who: Set<number> }>();
   const sets = new Sets(n);
-  const overlaps: { a: number; pct: number; points: number; example?: [string, string] }[] = [];
+  const overlaps: { a: number; pct: number; points: number; example?: [string, string]; pairs: ResumePair[] }[] = [];
   for (const [key, items] of kept) {
     const a = Math.floor(key / n), b = key % n;
     for (const { evidence } of items) {
       if (evidence.kind === "resume") {
         sets.join(a, b);
-        overlaps.push({ a, pct: parseInt(evidence.detail, 10), points: evidence.points, example: evidence.example });
+        overlaps.push({ a, pct: parseInt(evidence.detail, 10), points: evidence.points, example: evidence.example, pairs: evidence.pairs ?? [] });
         continue;
       }
       const entry = byKey.get(evidence.key) ?? { evidence, who: new Set<number>() };
@@ -283,24 +294,37 @@ function mergeEvidence(applicants: Applicant[], who: number[], kept: [number, { 
     }
   }
   const out = [...byKey.values()].map(({ evidence, who: w }) => ({ ...evidence, applicants: [...w].map((i) => applicants[i]!.id) }));
-  const clusters = new Map<number, { pcts: number[]; points: number; best: number; example?: [string, string] }>();
+  const clusters = new Map<number, { pcts: number[]; points: number; best: number; example?: [string, string]; pairs: ResumePair[] }>();
   for (const o of overlaps) {
-    const c = clusters.get(sets.find(o.a)) ?? { pcts: [], points: 0, best: -1 };
+    const c = clusters.get(sets.find(o.a)) ?? { pcts: [], points: 0, best: -1, pairs: [] };
+    c.pairs.push(...o.pairs);
     c.pcts.push(o.pct);
     c.points = Math.max(c.points, o.points);
     if (o.pct > c.best) { c.best = o.pct; c.example = o.example; }
     clusters.set(sets.find(o.a), c);
   }
-  for (const [root, { pcts, points, example }] of clusters) {
+  for (const [root, { pcts, points, example, pairs }] of clusters) {
     const lo = pcts.reduce((x, y) => Math.min(x, y)), hi = pcts.reduce((x, y) => Math.max(x, y));
     out.push({
       kind: "resume", points, key: `resume-${root + 1}`,
       detail: `${lo === hi ? lo : `${lo}-${hi}`}% of lines match`,
-      example,
+      example, pairs: closest(pairs),
       applicants: who.filter((i) => sets.find(i) === root).map((i) => applicants[i]!.id),
     });
   }
   return out.sort((a, b) => b.points - a.points || b.applicants.length - a.applicants.length);
+}
+
+/** The closest pairs, starting with one for each person so that nobody is left out while there is room. */
+function closest(pairs: ResumePair[]): ResumePair[] {
+  const sorted = [...pairs].sort((a, b) => b.overlap - a.overlap || b.matched - a.matched), shown = new Set<string>();
+  const first = sorted.filter((p) => {
+    const isNew = p.applicants.some((id) => !shown.has(id));
+    for (const id of p.applicants) shown.add(id);
+    return isNew;
+  });
+  const chosen = new Set([...first, ...sorted].slice(0, MAX_PAIRS));
+  return sorted.filter((p) => chosen.has(p));
 }
 
 function consider(evidence: Evidence[], size: number): string[] {

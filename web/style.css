@@ -5,7 +5,8 @@ header a:hover{text-decoration:underline}a{color:inherit}[hidden]{display:none!i
 #drop{border:2px dashed var(--line);border-radius:16px;background:var(--card);padding:44px 20px 32px;margin:28px 0 16px;text-align:center}#drop p{max-width:none}
 #drop.over{border-color:var(--contact)}#drop b{font-size:19px}
 button,.button{display:inline-block;font:inherit;font-weight:600;font-size:15px;padding:10px 18px;margin:2px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--page);cursor:pointer}
-.plain{background:none;color:var(--ink);border-color:var(--line)}.link{background:none;border:0;padding:4px 0;color:var(--ink);text-decoration:underline}
+.plain{background:none;color:var(--ink);border-color:var(--line)}button:disabled{opacity:.5;cursor:default}
+#start figure{margin:24px 0 40px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}#start figcaption{font-size:14px;color:var(--muted);margin-top:12px}#start svg{width:100%;height:auto}#start .narrow{margin:0}#start .narrow li:first-child{border:0}
 button:focus-visible,.button:focus-within,a:focus-visible,textarea:focus-visible{outline:3px solid var(--contact);outline-offset:2px}
 .button input{position:absolute;width:1px;height:1px;opacity:0}
 #tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:32px}#status:empty{margin:0}#report h1{outline:none}#status.error{border-left:3px solid var(--connection);padding-left:12px}

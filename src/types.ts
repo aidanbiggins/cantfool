@@ -46,6 +46,18 @@ export interface Evidence {
   applicants: string[];
   /** For resumes: one matching line, as written by each of two applicants. */
   example?: [string, string];
+  /** For resumes: which two were compared, and the lines they share. Large clusters show their closest pairs. */
+  pairs?: ResumePair[];
+}
+
+export interface ResumePair {
+  applicants: [string, string];
+  /** Share of the shorter resume's lines that match, in percent. */
+  overlap: number;
+  /** How many lines match. `lines` has at most twelve of them. */
+  matched: number;
+  /** The same statement as each of the two wrote it, in resume order. */
+  lines: [string, string][];
 }
 
 export interface Member {
@@ -54,6 +66,10 @@ export interface Member {
   /** "strong": tied in by two independent kinds of evidence. "limited": by one. */
   strength: "strong" | "limited";
   families: Family[];
+  /** What each family is worth for this person. The rules add these up. */
+  points: Partial<Record<Family, number>>;
+  /** Why the evidence is only limited. */
+  reason?: string;
 }
 
 export interface Group {

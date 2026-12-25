@@ -12,6 +12,8 @@ cantfool finds connections between applications. It can't tell you what a connec
 - **Match every phone format.** `+44 7911 123456` and `07911 123456` count as one number, unless a number from another country ends the same way. A local number without its leading zero doesn't match.
 - **Read scans or photos of resumes.** They have no text to compare. The report lists them.
 - **Always find the right name in a resume.** In a folder, names come from the top of the resume and the file name. Without a clear name it says "(no name)" and won't use a shared email or phone against that person.
+- **Give every resume to the right person.** With `--resumes`, it goes by the email or phone in the resume. A resume that fits nobody, or several people, is listed and not used.
+- **Hide who a report is about from someone who knows.** `--redact` removes names and details, but a colleague may still recognize a group by its size and what it shares.
 - **See what you don't collect.** Without device, network or resume data, those checks don't run. The report says so.
 
 ## Who it can get wrong

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { Row } from "./input.js";
-import { fillResumes, openZips, readDocument, readResumes, TimeoutError, type PdfReader, type ResumeText, type Source, type Unread } from "./resume.js";
+import { fillResumes, matchResumes, openZips, readDocument, readResumes, TimeoutError, type PdfReader, type ResumeText, type Source, type Unread } from "./resume.js";
 import type { Applicant } from "./types.js";
 
 const TIMEOUT_MS = 20_000;
@@ -49,23 +49,31 @@ export const readResumeFile = (path: string): Promise<ResumeText> => withPdfRead
 
 /** One applicant per resume in a folder and the folders and .zip files inside it, or in one .zip file. */
 export async function readFolder(folder: string, progress?: (done: number, of: number) => void): Promise<{ people: Applicant[]; unread: Unread[] }> {
-  if (statSync(folder).isFile()) return readAll([source(folder, basename(folder))], progress);
+  const { sources, unread } = await listFolder(folder);
+  const found = await withPdfReader((read) => readResumes(sources, read, (done) => progress?.(done, sources.length)));
+  found.unread.push(...unread);
+  return found;
+}
+
+/** Find the resume of each person in a spreadsheet, in a folder or .zip file. */
+export async function matchFolder(people: Row[], folder: string, progress?: (done: number, of: number) => void): Promise<{ matched: number; unread: Unread[] }> {
+  const { sources, unread } = await listFolder(folder);
+  const found = await withPdfReader((read) => matchResumes(people, sources, read, (done) => progress?.(done, sources.length)));
+  found.unread.push(...unread);
+  return found;
+}
+
+async function listFolder(folder: string): Promise<{ sources: Source[]; unread: Unread[] }> {
+  if (statSync(folder).isFile()) return openZips([source(folder, basename(folder))]);
   const files = readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((f) => f.isFile() && !/^[.~]/.test(f.name))
     .map((f) => relative(folder, join(f.parentPath, f.name)))
     .filter((f) => !f.split(/[\\/]/).some((part) => part.startsWith(".")))
     .sort();
-  const found = await readAll(files.map((f) => source(join(folder, f), f)), progress);
+  const found = await openZips(files.map((f) => source(join(folder, f), f)));
   // A link can point anywhere, so it isn't followed
   const links = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isSymbolicLink() && !f.name.startsWith("."));
   found.unread.push(...links.map((f) => ({ file: relative(folder, join(f.parentPath, f.name)), reason: "links to other places are not followed" })));
-  return found;
-}
-
-async function readAll(files: Source[], progress?: (done: number, of: number) => void) {
-  const { sources, unread } = await openZips(files);
-  const found = await withPdfReader((read) => readResumes(sources, read, (done) => progress?.(done, sources.length)));
-  found.unread.push(...unread);
   return found;
 }
 

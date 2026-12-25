@@ -1,6 +1,6 @@
 import { readDocx } from "./docx.js";
 import type { Row } from "./input.js";
-import { clean, email, fold, nameTokens, phone } from "./normalize.js";
+import { clean, email, fold, nameTokens, phone, phoneBook, samePerson } from "./normalize.js";
 import { readOdt } from "./odt.js";
 import type { Applicant } from "./types.js";
 import { zipEntries } from "./zip.js";
@@ -51,7 +51,8 @@ const NOT_SUPPORTED: Record<string, string> = {
   ".rtf": ".rtf files are not supported, save them as .docx",
   ".pages": ".pages files are not supported, export them as PDF",
   ".csv": "a spreadsheet is checked on its own, so scan the .csv file itself",
-  ".xlsx": "Excel files are not supported, save them as \"CSV UTF-8\" and scan that file",
+  ".xlsx": "a spreadsheet is checked on its own, so scan the .xlsx file itself",
+  ".xls": "old Excel files are not supported, save them as .xlsx",
   ".zip": "a .zip file inside another one is not opened",
 };
 
@@ -210,13 +211,43 @@ export async function fillResumes(people: Row[], find: (file: string) => Source,
   return unread;
 }
 
+/**
+ * Give a pile of resumes to the people in a spreadsheet, by the email or phone in each resume.
+ * A name alone never decides: two applicants can have the same one. It only settles which of
+ * the people behind a shared email or phone a resume belongs to.
+ */
+export async function matchResumes(people: Row[], sources: Source[], readPdf: PdfReader, progress?: (done: number) => void): Promise<{ matched: number; unread: Unread[] }> {
+  const { people: resumes, unread } = await readResumes(sources, readPdf, progress);
+  const phoneOf = phoneBook([...people, ...resumes].map((p) => p.phone));
+  const index = (key: (p: Applicant) => string | null) => {
+    const map = new Map<string, Row[]>();
+    for (const p of people) { const k = key(p); if (k) map.set(k, [...(map.get(k) ?? []), p]); }
+    return (p: Applicant) => map.get(key(p) ?? "") ?? [];
+  };
+  const byEmail = index((p) => email(p.email)), byPhone = index((p) => phoneOf(p.phone));
+  let matched = 0;
+  for (const r of resumes) {
+    const text = r.resume!, name = r.name || guessName(r.id, text, r.email).name;
+    const found = [byEmail(r), byPhone(r)].find((list) => list.length) ?? [];
+    const named = found.length > 1 ? found.filter((p) => samePerson(p.name, name) === "yes") : found;
+    // One person who applied twice, with one resume: it belongs to both applications
+    const owners = named.length > 1 && !named.every((p) => samePerson(p.name, named[0]!.name) === "yes") ? [] : named;
+    const open = owners.filter((p) => !p.resume);
+    if (open.length) {
+      for (const p of open) { p.resume = text; p.resumeAuthor ??= r.resumeAuthor; }
+      matched++;
+    } else unread.push({ file: r.id, reason: owners.length ? "its applicant already has another resume" : found.length ? "several applicants share its email or phone" : "nobody in the spreadsheet has its email or phone" });
+  }
+  return { matched, unread };
+}
+
 /** One line per reason, so a hundred scans don't fill the screen. File names and endings can hold control characters. */
-export function unreadSummary(unread: Unread[]): string {
+export function unreadSummary(unread: Unread[], names = true): string {
   const reasons = new Map<string, string[]>();
   for (const u of unread) {
     const reason = clean(u.reason);
     if (!reasons.has(reason)) reasons.set(reason, []);
     reasons.get(reason)!.push(clean(u.file));
   }
-  return ["Not read, so not checked:", ...[...reasons].map(([reason, files]) => `  ${reason} (${files.length}): ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", …" : ""}`)].join("\n");
+  return ["Not checked:", ...[...reasons].map(([reason, files]) => `  ${reason} (${files.length})${names ? `: ${files.slice(0, 3).join(", ")}${files.length > 3 ? ", …" : ""}` : ""}`)].join("\n");
 }

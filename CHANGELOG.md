@@ -1,5 +1,18 @@
 # Changes
 
+## 0.3.0
+
+The scoring rules and the benchmark results are the same as in 0.2.2.
+
+- **Resumes side by side.** The report shows the matching lines of two resumes next to each other, with the words that differ underlined. Before, it showed one line.
+- **Excel files.** `.xlsx` files are read as they are.
+- **A list and a pile of resumes.** `--resumes <folder or .zip>` gives each resume to the person whose email or phone is in it. On the web page, drop both together.
+- **Several folders or lists at once**, such as last month's and this month's: `cantfool scan march april`.
+- **The sum is visible.** The report shows everyone's points, and why evidence is only limited.
+- `--csv` saves the connected applicants as a spreadsheet. `--redact` leaves out names, details and resume text.
+- The web page shows a real result first, stays responsive with thousands of applicants, and can save a spreadsheet or a report without names.
+- **Library:** new are `readTableFile`, `matchFolder`, `redact` and `renderCsv`. Members have `points` and `reason`, and resume evidence has `pairs`.
+
 ## 0.2.2
 
 The scoring rules and the benchmark results are the same as in 0.2.1.

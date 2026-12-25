@@ -11,4 +11,6 @@ about: cantfool connected innocent people, or missed a group
 
 **What you expected**
 
+**The result, without names** (add `--redact` to your command, and check it before you paste it)
+
 **Version, Node version and system**

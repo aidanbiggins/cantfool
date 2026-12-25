@@ -16,6 +16,10 @@ npx cantfool demo
 
 ![Six applicants on the left, linked by lines to the resume, devices, phone and reference they share](docs/evidence-graph.png)
 
+When resumes match, it puts the matching lines next to each other, so you can judge for yourself:
+
+![Two resumes side by side with the same statements, and the few words that differ underlined](docs/comparison.png)
+
 **Use at your own risk.** This is a published side project, not a product. There is no support and no promise of updates.
 
 The demo hides six connected applicants among 80 others, some of whom look guilty and aren't: relatives on one laptop, clients of one resume coach, strangers at a library computer. Everyone in it is invented.
@@ -36,15 +40,17 @@ If your hiring system gave you a `.zip` file, scan it as it is: `npx cantfool sc
 
 Files it can't read, such as scans, are listed. They are never counted as evidence.
 
+To compare this month's applicants with last month's, name both folders: `npx cantfool scan march april`.
+
 ### A spreadsheet
 
 If your application form records devices, networks or references, a list finds more:
 
 ```bash
-npx cantfool scan applicants.csv --html report.html
+npx cantfool scan applicants.xlsx --html report.html
 ```
 
-CSV, a JSON array or JSON lines. Only a name is required. Each extra column lets it check more. There is an [example](examples/applicants.csv) to copy.
+Excel (`.xlsx`), CSV, a JSON array or JSON lines. From an Excel file, it reads the first sheet that isn't hidden or empty. Only a name is required. Each extra column lets it check more. There is an [example](examples/applicants.csv) to copy.
 
 | Column | Example |
 |---|---|
@@ -56,7 +62,13 @@ CSV, a JSON array or JSON lines. Only a name is required. Each extra column lets
 | `ip`, `device` | From your application form |
 | `references` | Emails, phones or names, separated by `;` |
 
-Save spreadsheets as "CSV UTF-8", with phone numbers formatted as text.
+If you use CSV, save it as "CSV UTF-8". Format phone numbers as text, or Excel drops the zero at the start.
+
+If you have the resumes too, in a folder or `.zip` file, add them. Each one goes to the person whose email or phone is in it:
+
+```bash
+npx cantfool scan applicants.xlsx --resumes resumes.zip --html report.html
+```
 
 It says which columns it didn't use, and which checks it couldn't run because the data wasn't there.
 
@@ -65,6 +77,13 @@ If applicants share something for a good reason, say so:
 ```bash
 npx cantfool scan applicants.csv --ignore agency.example --ignore "+1 415 555 0142"
 ```
+
+### Keep or share a result
+
+- `--html report.html` saves the evidence graph and the resumes side by side.
+- `--csv groups.csv` saves everyone who is connected as a spreadsheet, with the points and the reason.
+- `--redact` leaves out names, contact details, file names and resume text. Use it to ask someone else for an opinion, or to report a wrong result.
+- `--json` is for other programs.
 
 ## Set it up with Claude Code
 
@@ -137,9 +156,9 @@ It connected 46 of them, in 22 small groups, all as limited evidence. The matchi
 
 ### What has and hasn't been tested
 
-Tested: the automated tests on Linux and Windows with Node 22, 24 and 26 and on macOS with Node 24, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. It was also run on public test files from other projects: 469 Word files, 308 of them saved by Word itself, and 1,876 PDFs, many of them made to break PDF readers. For 453 of the Word files it found what macOS finds. For 132 of 137 `.odt` files it found what macOS finds. Only 15 PDFs saved by Word had enough text to compare, and those matched. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
+Tested: the automated tests on Linux and Windows with Node 22, 24 and 26 and on macOS with Node 24, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. It was also run on public test files from other projects: 469 Word files, 308 of them saved by Word itself, and 1,876 PDFs, many of them made to break PDF readers. For 453 of the Word files it found what macOS finds. For 132 of 137 `.odt` files it found what macOS finds. Of 323 public Excel files that could be compared, 283 of them saved by Excel, 313 gave the same cells as [openpyxl](https://openpyxl.readthedocs.io). Only 15 PDFs saved by Word had enough text to compare, and those matched. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
 
-Not tested: a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took 30 to 40 seconds and up to 1.4 GB of memory.
+Not tested: spreadsheets exported by Google Sheets or Numbers, a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took 30 to 40 seconds and up to 1.4 GB of memory.
 
 ## Before you use this on real people
 
@@ -162,7 +181,7 @@ const { groups } = findGroups([
 groups[0].strength; // "strong"
 ```
 
-`readFolder` and `readResumeFile` read resumes from disk and return promises.
+`readFolder` and `readResumeFile` read resumes from disk, and `readTableFile` reads a spreadsheet. They return promises. `redact` and `renderCsv` turn a result into something to share.
 
 ## Contribute
 

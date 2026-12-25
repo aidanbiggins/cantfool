@@ -1,11 +1,12 @@
-import { findGroups } from "../src/detect.js";
 import { renderBody, renderHtml, trace } from "../src/html.js";
-import { decodeTable, readTable } from "../src/input.js";
+import { readTableFile } from "../src/input.js";
 import { clean } from "../src/normalize.js";
 import { readPdf, type PdfJs } from "../src/pdf.js";
-import { fillResumes, openZips, readResumes, TimeoutError, unreadSummary, type PdfReader, type Source } from "../src/resume.js";
+import { fillResumes, matchResumes, openZips, readResumes, TimeoutError, unreadSummary, type PdfReader, type Source } from "../src/resume.js";
+import { redact, renderCsv } from "../src/share.js";
 import { demoPopulation } from "../src/synthetic.js";
-import type { Applicant } from "../src/types.js";
+import type { Applicant, Result } from "../src/types.js";
+import type { Answer } from "./compare.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TIMEOUT_MS = 20_000;
@@ -38,21 +39,23 @@ function say(text: string, error = false): void {
   $("status").textContent = text;
   $("status").classList.toggle("error", error);
 }
-/** Let the browser draw before a long calculation. */
-const paint = () => new Promise((done) => setTimeout(done, 30));
 
-function report(): string {
-  const ignore = $<HTMLTextAreaElement>("ignore").value.split("\n").map((v) => v.trim()).filter(Boolean);
-  const result = findGroups(people, { ignore });
+const compare = (ignore: string[]) => new Promise<Result>((done, fail) => {
+  const worker = new Worker(new URL("compare.js", document.baseURI), { type: "module" });
+  worker.onmessage = ({ data }: MessageEvent<Answer>) => { worker.terminate(); if ("result" in data) done(data.result); else fail(new Error(data.error)); };
+  worker.onerror = () => { worker.terminate(); fail(new Error("The comparison stopped. The list may be too large for this browser. The terminal version can use more memory.")); };
+  worker.postMessage({ people, ignore });
+});
+
+let result: Result;
+async function report(): Promise<void> {
+  result = await compare($<HTMLTextAreaElement>("ignore").value.split("\n").map((v) => v.trim()).filter(Boolean));
   $("report").innerHTML = renderBody(result, note ?? "").replaceAll("add its details with --ignore", "add its details at the end of this page");
   trace($("report"));
-  return renderHtml(result, note);
 }
-let page = "";
 async function show(notes: string[]): Promise<void> {
   say(`Comparing ${people.length} applicants…`);
-  await paint();
-  page = report();
+  await report();
   $("notes").replaceChildren(...notes.map((text) => Object.assign(document.createElement("div"), { textContent: text })));
   $("start").hidden = true;
   $("result").hidden = false;
@@ -73,13 +76,13 @@ async function check(files: Dropped[]): Promise<void> {
   const { sources, unread: zips } = await openZips(given);
   // Next to resumes, a JSON file is probably something else from the hiring system
   const isResume = (s: Source) => /\.(pdf|docx|odt|txt|md)$/i.test(s.file);
-  const tables = sources.filter((s) => (sources.some(isResume) ? /\.[ct]sv$/i : /\.(csv|tsv|jsonl?)$/i).test(s.file));
+  const tables = sources.filter((s) => (sources.some(isResume) ? /\.([ct]sv|xlsx)$/i : /\.(csv|tsv|xlsx|jsonl?)$/i).test(s.file));
   if (tables.length > 1) return say("Choose one spreadsheet at a time.", true);
   note = undefined;
   try {
     const notes: string[] = [];
     if (tables[0]) {
-      const table = readTable(decodeTable(await tables[0].bytes()));
+      const table = await readTableFile(await tables[0].bytes());
       const named = new Set<Source>();
       const folder = tables[0].file.replace(/[^/]*$/, "");
       const unread = await fillResumes(table.people, (name) => {
@@ -90,8 +93,13 @@ async function check(files: Dropped[]): Promise<void> {
         return found;
       }, pdfReader);
       people = table.people;
-      const left = sources.filter((s) => isResume(s) && !named.has(s)).length;
-      if (left) notes.push(`Not checked: ${left} ${left === 1 ? "resume" : "resumes"} that the spreadsheet doesn't name in a "resume file" column. To compare the resumes themselves, drop them without the spreadsheet.`);
+      const left = sources.filter((s) => isResume(s) && !named.has(s));
+      if (left.length) {
+        const matched = await matchResumes(people, left, pdfReader, (done) => say(`Reading ${done + 1} of ${left.length}…`));
+        unread.push(...matched.unread);
+        notes.push(`Found the resumes of ${people.filter((p) => p.resume).length} of ${people.length} applicants, by the email or phone in each resume.`);
+      }
+      if (table.others.length) notes.push(`Only the first sheet was read. Not checked: ${table.others.slice(0, 10).map(clean).join(", ")}`);
       if (table.unused.length) notes.push(`Columns not used: ${table.unused.slice(0, 20).map(clean).join(", ")}`);
       unread.push(...zips);
       if (unread.length) notes.push(unreadSummary(unread));
@@ -149,12 +157,27 @@ addEventListener("drop", (e) => {
 $("demo").addEventListener("click", () => {
   people = demoPopulation().map(({ ring: _ring, scenario: _scenario, ...applicant }) => applicant);
   note = "Every person on this page is invented.";
-  void show([]);
+  show([]).catch((error: Error) => say(clean(error.message), true));
 });
-$("recheck").addEventListener("click", () => { page = report(); scrollTo(0, 0); });
+$("recheck").addEventListener("click", async () => {
+  const button = $<HTMLButtonElement>("recheck");
+  button.disabled = true;
+  try {
+    await report();
+    scrollTo(0, 0);
+  } catch (error) {
+    say(clean((error as Error).message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
 $("again").addEventListener("click", () => location.reload());
-$("save").addEventListener("click", () => {
-  const url = URL.createObjectURL(new Blob([page], { type: "text/html" }));
-  Object.assign(document.createElement("a"), { href: url, download: "cantfool-report.html" }).click();
+function save(text: string, type: string, download: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  Object.assign(document.createElement("a"), { href: url, download }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
+$("save").addEventListener("click", () => save(renderHtml(result, note), "text/html", "cantfool-report.html"));
+$("save-csv").addEventListener("click", () => save(renderCsv(result), "text/csv", "cantfool-groups.csv"));
+$("save-redacted").addEventListener("click", () => save(renderHtml(redact(result), "Names, contact details and resume text were left out."), "text/html", "cantfool-report-without-names.html"));
+trace($("start"));

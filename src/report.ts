@@ -1,4 +1,4 @@
-import { headline, label, notChecked } from "./explain.js";
+import { headline, label, notChecked, totalOf } from "./explain.js";
 import { clean } from "./normalize.js";
 import type { Group, Result } from "./types.js";
 
@@ -24,7 +24,7 @@ function groupText(g: Group, c: ReturnType<typeof paint>): string {
   out.push(`  ${" ".repeat(width)}  ${c(2, evidence.map((_, i) => col(i)).join(" "))}`);
   for (const m of g.members.slice(0, 30)) {
     const dots = evidence.map((e) => (e.applicants.includes(m.id) ? "●" : c(2, "·"))).join(" ");
-    out.push(`  ${m.name.padEnd(width)}  ${dots}  ${c(2, clean(m.id))}${m.strength === "limited" && g.strength === "strong" ? c(33, "  limited evidence") : ""}`);
+    out.push(`  ${m.name.padEnd(width)}  ${dots}  ${c(2, `${clean(m.id)}  ${plural(totalOf(m), "point")}`)}${m.strength === "limited" && g.strength === "strong" ? c(33, `  limited: ${m.reason}`) : ""}`);
   }
   if (g.members.length > 30) out.push(c(2, `  … and ${g.members.length - 30} more`));
   out.push("");
@@ -33,6 +33,8 @@ function groupText(g: Group, c: ReturnType<typeof paint>): string {
     if (e.example) out.push(...e.example.map((l) => c(2, `       “${wrap(l, 84, "        ")}”`)));
   });
   if (g.evidence.length > 10) out.push(c(2, `  … and ${g.evidence.length - 10} more pieces of evidence`));
+  const reasons = g.strength === "limited" ? [...new Set(g.members.map((m) => m.reason))] : [];
+  if (reasons.length) out.push("", `  ${wrap(`Only limited, because ${reasons.join("; or ")}.`, 88, "  ")}`);
   out.push("", `  Rule out first:`, ...g.consider.map((x) => `  - ${wrap(x, 88, "    ")}`), "");
   return out.join("\n");
 }

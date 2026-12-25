@@ -24,12 +24,13 @@
   <div id="start">
     <h1>Find applicants who are secretly the same operation</h1>
     <p class="muted">One operator, one laptop, one resume rewritten six times under six names. Each application looks fine alone. Compare them here and see exactly what connects them.</p>
+    <p id="actions"><label class="button" for="files">Check your applicants</label> <button id="demo" class="plain">Open the full example</button></p>
+    <!-- evidence graph -->
     <div id="drop">
-      <p><b>Drop resumes here</b><br><span class="muted">PDF, Word (.docx), .odt or text, also in a .zip file. Or one spreadsheet of applicants, saved as CSV.</span></p>
-      <p><label class="button">Choose files<input id="files" type="file" multiple accept=".zip,.pdf,.docx,.odt,.txt,.md,.csv,.tsv,.json,.jsonl"></label>
+      <p><b>Drop resumes here</b><br><span class="muted">PDF, Word (.docx), .odt or text, also in a .zip file. Or a spreadsheet of applicants (Excel or CSV), with or without their resumes.</span></p>
+      <p><label class="button">Choose files<input id="files" type="file" multiple accept=".zip,.pdf,.docx,.odt,.txt,.md,.csv,.tsv,.xlsx,.json,.jsonl"></label>
       <label class="button plain" id="pick-folder">Choose a folder<input id="folder" type="file" webkitdirectory></label></p>
     </div>
-    <p><button id="demo" class="link">See an example with invented applicants</button></p>
     <h2>Your files stay on your computer</h2>
     <p>They are read inside this browser tab and are gone when you close it. They are never sent anywhere: the page has no server to send them to, and tells your browser to block requests to any other address. There are no accounts, cookies or analytics. GitHub hosts the page, so like any website host it can see that you visited.</p>
     <h2>Before you use it on real people</h2>
@@ -39,6 +40,8 @@
   <div id="result" hidden>
     <div id="tools">
       <button id="save">Save this report</button>
+      <button id="save-csv" class="plain">Save as a spreadsheet</button>
+      <button id="save-redacted" class="plain">Save without names</button>
       <button id="again" class="plain">Start over</button>
     </div>
     <div id="notes"></div>

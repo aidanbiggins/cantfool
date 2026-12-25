@@ -1,5 +1,5 @@
-import { FAMILY_LABEL, headline, label, notChecked } from "./explain.js";
-import { FAMILY, type Family, type Group, type Result } from "./types.js";
+import { difference, FAMILY_LABEL, headline, label, notChecked, sumOf, type Piece } from "./explain.js";
+import { FAMILY, type Family, type Group, type ResumePair, type Result } from "./types.js";
 
 /** Everything here comes from applicants, so everything is escaped. */
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -17,7 +17,9 @@ svg .edge{fill:none;stroke-width:2;opacity:.85}.edge.contact{stroke:var(--contac
 .person{fill:var(--ink)}.person.limited{fill:var(--card);stroke:var(--ink);stroke-width:2}.node{cursor:default;outline:none}.node:focus-visible text{text-decoration:underline}
 svg.active .edge{opacity:.07}svg.active .node{opacity:.3}svg.active .on.edge{opacity:1}svg.active .on.node{opacity:1}
 .legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 18px;padding:0;margin:0 0 8px;font-size:14px;color:var(--muted)}.legend i,.legend b{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}.legend b.ring{border-radius:50%;border:2px solid var(--ink)}
-figure{margin:16px 0 0}figcaption{font-size:14px;color:var(--muted)}blockquote{margin:6px 0;padding:8px 12px;background:var(--page);border-radius:8px;font-size:14px;overflow-wrap:anywhere}ul{margin:0;padding-left:20px}
+.pair{border-top:1px solid var(--line);margin:0;padding:10px 0}.pair summary{color:var(--ink)}.lines{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:10px;font-size:14px}.lines>*{min-width:0;overflow-wrap:anywhere}.lines b{font-size:13px}.lines p{margin:0;max-width:none;padding:8px 12px;background:var(--page);border-radius:8px}.lines p b{display:none}mark{background:none;color:inherit;text-decoration:underline;text-decoration-color:var(--document);text-decoration-thickness:2px;text-underline-offset:3px}
+@media(max-width:759px){.lines{grid-template-columns:1fr;gap:4px}.lines>b{display:none}.lines p b{display:block;color:var(--muted)}.lines p:nth-of-type(even){margin-bottom:12px}}@media print{section,.lines p{break-inside:avoid}}
+ul{margin:0;padding-left:20px}
 details{margin-top:16px}summary{cursor:pointer;color:var(--muted)}table{border-collapse:collapse;font-size:14px;margin-top:8px;min-width:600px}th,td{text-align:left;padding:6px 12px 6px 0;border-top:1px solid var(--line);vertical-align:top}`;
 
 /** A resume in a folder is known by its path, and the end says the most. */
@@ -50,18 +52,32 @@ function graph(g: Group): string {
   return `<div class="scroll wide"><svg viewBox="0 0 780 ${height}" width="780" role="group" aria-label="Which applicants share which evidence">${edges.join("")}${nodes.join("")}${hubs.join("")}</svg></div>`;
 }
 
+/** The graph, and on a narrow screen the same as a list. */
+export const graphFigure = (g: Group): string => `${graph(g)}<ul class="narrow">${g.evidence.slice(0, DRAWN).map((e) => `<li><i class="${FAMILY[e.kind]}"></i><b>${esc(label(e))}</b> <span class="muted">${esc(e.detail)}</span><br>${esc(g.members.filter((m) => e.applicants.includes(m.id)).slice(0, 12).map((m) => m.name).join(", "))}${e.applicants.length > 12 ? ` and ${e.applicants.length - 12} more` : ""}</li>`).join("")}</ul>`;
+
+const pieces = (list: Piece[]) => list.map((p) => (p.differs ? `<mark>${esc(p.text)}</mark>` : esc(p.text))).join(" ");
+
+/** Two resumes side by side, so that nobody has to take a percentage on trust. */
+function comparison(pair: ResumePair, nameOf: (id: string) => string, open: boolean): string {
+  const [a, b] = pair.applicants.map((id) => esc(nameOf(id))) as [string, string];
+  const rows = pair.lines.map(([x, y]) => { const [left, right] = difference(x, y); return `<p><b>${a}</b>${pieces(left)}</p><p><b>${b}</b>${pieces(right)}</p>`; }).join("");
+  const shown = pair.lines.length < pair.matched ? ` <span class="muted">${pair.lines.length} of ${pair.matched} matching lines</span>` : "";
+  return `<details class="pair"${open ? " open" : ""}><summary>${a} and ${b}: ${pair.overlap}% of lines match${shown}</summary><div class="lines"><b>${a}</b><b>${b}</b>${rows}</div></details>`;
+}
+
 function section(g: Group): string {
+  const names = new Map(g.members.map((m) => [m.id, m.name]));
   const used = FAMILIES.filter((f) => g.evidence.some((e) => FAMILY[e.kind] === f));
-  const quotes = g.evidence.filter((e) => e.example).slice(0, 3).map((e) =>
-    `<figure><figcaption>A matching line, as each of two applicants wrote it</figcaption><blockquote>${esc(e.example![0])}</blockquote><blockquote>${esc(e.example![1])}</blockquote></figure>`).join("");
+  const pairs = g.evidence.flatMap((e) => e.pairs ?? []);
+  const quotes = pairs.length ? `<h4>Compare the resumes</h4><p class="muted">Lines that say the same thing. The words that differ are underlined.</p>${pairs.slice(0, 20).map((p, i) => comparison(p, (id) => names.get(id) ?? id, i === 0)).join("")}` : "";
   const rows = g.members.map((m) =>
-    `<tr><td>${esc(m.name)}</td><td>${esc(m.id)}</td><td>${m.strength === "strong" ? "Strong" : "Limited"}</td><td>${esc(g.evidence.filter((e) => e.applicants.includes(m.id)).map((e) => `${label(e).toLowerCase()} (${e.detail})`).join(", "))}</td></tr>`).join("");
+    `<tr><td>${esc(m.name)}</td><td>${esc(m.id)}</td><td>${m.strength === "strong" ? "Strong" : `Limited${m.reason ? `: ${esc(m.reason)}` : ""}`}</td><td>${esc(sumOf(m))}</td><td>${esc(g.evidence.filter((e) => e.applicants.includes(m.id)).map((e) => `${label(e).toLowerCase()} (${e.detail})`).join(", "))}</td></tr>`).join("");
   return `<section><h3>${esc(g.id)}. ${esc(headline(g))}</h3>
 <ul class="legend">${used.map((f) => `<li><i class="${f}"></i>${FAMILY_LABEL[f]}</li>`).join("")}${g.members.some((m) => m.strength === "limited") && g.strength === "strong" ? `<li><b class="ring"></b>Tied in by limited evidence</li>` : ""}</ul>
-${graph(g)}<ul class="narrow">${g.evidence.slice(0, DRAWN).map((e) => `<li><i class="${FAMILY[e.kind]}"></i><b>${esc(label(e))}</b> <span class="muted">${esc(e.detail)}</span><br>${esc(g.members.filter((m) => e.applicants.includes(m.id)).slice(0, 12).map((m) => m.name).join(", "))}${e.applicants.length > 12 ? ` and ${e.applicants.length - 12} more` : ""}</li>`).join("")}</ul>
+${graphFigure(g)}
 ${g.evidence.length > DRAWN ? `<p class="muted">${g.evidence.length - DRAWN} more pieces of evidence are in the table below.</p>` : ""}${quotes}
 <h4>Rule out first</h4><ul>${g.consider.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
-<details><summary>Show as a table</summary><div class="scroll"><table><thead><tr><th>Applicant</th><th>ID</th><th>Evidence</th><th>Shared with the group</th></tr></thead><tbody>${rows}</tbody></table></div></details></section>`;
+<details><summary>Show how it adds up</summary><div class="scroll"><table><thead><tr><th>Applicant</th><th>ID</th><th>Evidence</th><th>Points</th><th>Shared with the group</th></tr></thead><tbody>${rows}</tbody></table></div></details></section>`;
 }
 
 /** Point at a name or a clue to see only its lines. */

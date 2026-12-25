@@ -18,6 +18,8 @@ const MIN_LINES = 5;
 const MIN_MATCHED = 4;
 /** Shorter texts are too generic to compare even when identical. */
 const MIN_TEXT = 15;
+/** Matching lines to keep for the report. */
+const MAX_SHOWN = 12;
 
 export interface Resume { lines: Line[]; words: string[] }
 /** Long enough to compare with others at all. */
@@ -33,6 +35,8 @@ export interface Copy {
   matched: number;
   /** The clearest matching line, as written in each resume. */
   example: [string, string];
+  /** The clearest matching lines, in the order of resume a. */
+  lines: [string, string][];
 }
 
 const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
@@ -116,7 +120,8 @@ export function findCopies(resumes: (Resume | null)[], minOverlap: number): Copy
     if (first === undefined) exact.set(text, i);
     else {
       const line = r.lines[0]?.text ?? text.slice(0, 200);
-      copies.push({ a: first, b: i, overlap: 1, matched: r.lines.length, example: [line, line] });
+      const own = r.lines.length ? r.lines.map((l) => l.text) : [line];
+      copies.push({ a: first, b: i, overlap: 1, matched: own.length, example: [line, line], lines: own.slice(0, MAX_SHOWN).map((l) => [l, l]) });
     }
   });
 
@@ -173,16 +178,18 @@ export function findCopies(resumes: (Resume | null)[], minOverlap: number): Copy
       if (ta > tb || (ta === tb && a > b && ties.has(b * docs.length + a))) continue;
       if (ta === tb) ties.add(a * docs.length + b);
       if (done.has(a * docs.length + b) || done.has(b * docs.length + a)) continue;
-      let sum = 0, top = -1, pick: [string, string] = ["", ""];
+      let sum = 0;
+      const shown: { m: number; value: number; pair: [string, string] }[] = [];
       for (const [m, { score, other }] of matches) {
         sum += importance[m]!;
         const pair: [string, string] = [lines[m]!.line.text, lines[other]!.line.text];
         // A long, reworded sentence shows more than a list or an identical line
-        const value = (score + (pair[0] !== pair[1] ? 0.5 : 0)) * importance[m]! * Math.min(1, pairs[m]!.length / 30);
-        if (value > top) { top = value; pick = pair; }
+        shown.push({ m, pair, value: (score + (pair[0] !== pair[1] ? 0.5 : 0)) * importance[m]! * Math.min(1, pairs[m]!.length / 30) });
       }
       const overlap = sum / ta;
-      if (overlap >= minOverlap && matches.size >= MIN_MATCHED) copies.push({ a, b, overlap: Math.min(1, overlap), matched: matches.size, example: pick });
+      if (overlap < minOverlap || matches.size < MIN_MATCHED) continue;
+      const clearest = shown.sort((x, y) => y.value - x.value).slice(0, MAX_SHOWN), example = clearest[0]!.pair;
+      copies.push({ a, b, overlap: Math.min(1, overlap), matched: matches.size, example, lines: clearest.sort((x, y) => x.m - y.m).map((s) => s.pair) });
     }
   }
   return copies;

@@ -1,4 +1,5 @@
 import type { Applicant } from "./types.js";
+import { readXlsx } from "./xlsx.js";
 
 /** RFC 4180: quoted fields, doubled quotes, line breaks inside quotes. */
 export function parseCsv(text: string): string[][] {
@@ -77,8 +78,8 @@ function toApplicant(row: Fields): Row {
 export const parseInput = (text: string): Row[] => readTable(text).people;
 
 /** The same, with the names of the columns that no check uses. */
-export function readTable(text: string): { people: Row[]; unused: string[] } {
-  const start = text.replace(/^\uFEFF/, "").trimStart();
+export function readTable(input: string | string[][]): { people: Row[]; unused: string[] } {
+  const text = typeof input === "string" ? input : "", start = text.replace(/^\uFEFF/, "").trimStart();
   let rows: Fields[];
   if (/^[[{]/.test(start)) {
     try {
@@ -88,7 +89,7 @@ export function readTable(text: string): { people: Row[]; unused: string[] } {
     }
   }
   else {
-    const [header, ...body] = parseCsv(text);
+    const [header, ...body] = typeof input === "string" ? parseCsv(input) : input;
     if (!header) return { people: [], unused: [] };
     // The same header twice would keep only the last column
     const names = header.map((h, i) => { const before = header.slice(0, i).filter((x) => x === h).length; return before ? `${h} ${before + 1}` : h; });
@@ -115,6 +116,19 @@ export function readTable(text: string): { people: Row[]; unused: string[] } {
     rows.some((r, i) => String(r[h] ?? "").trim() && String(r[h]) !== people[i]![f]));
   const unused = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((h) => h.trim() && (!known.has(columnKey(h)) || second(h)));
   return { people, unused };
+}
+
+/** Read applicants from the bytes of a CSV, JSON or Excel file. `others` names Excel sheets that weren't read. */
+export async function readTableFile(data: Uint8Array): Promise<{ people: Row[]; unused: string[]; others: string[] }> {
+  if (data[0] === 0xd0 && data[1] === 0xcf) throw new Error("This Excel file is protected by a password, or in the old .xls format. Save it as .xlsx without a password.");
+  if (data[0] !== 0x50 || data[1] !== 0x4b) return { ...readTable(decodeTable(data)), others: [] };
+  let sheet;
+  try {
+    sheet = await readXlsx(data);
+  } catch {
+    throw new Error("This file can't be read as an Excel spreadsheet. Save it again as .xlsx, or as CSV UTF-8.");
+  }
+  return { ...readTable(sheet.rows), others: sheet.others };
 }
 
 /** Text of a spreadsheet. Guessing another encoding would misread names. */
