@@ -1,4 +1,4 @@
-import { headline, label, notChecked, totalOf } from "./explain.js";
+import { counted, headcount, headline, label, notChecked, rowsOf, totalOf } from "./explain.js";
 import { clean } from "./normalize.js";
 import type { Group, Result } from "./types.js";
 
@@ -22,14 +22,15 @@ function groupText(g: Group, c: ReturnType<typeof paint>): string {
   // One column per piece of evidence: a filled dot means "this ties them in"
   const col = (i: number) => String.fromCharCode(97 + i);
   out.push(`  ${" ".repeat(width)}  ${c(2, evidence.map((_, i) => col(i)).join(" "))}`);
-  for (const m of g.members.slice(0, 30)) {
+  const rows = rowsOf(g);
+  for (const { ids, member: m } of rows.slice(0, 30)) {
     const dots = evidence.map((e) => (e.applicants.includes(m.id) ? "●" : c(2, "·"))).join(" ");
-    out.push(`  ${m.name.padEnd(width)}  ${dots}  ${c(2, `${clean(m.id)}  ${plural(totalOf(m), "point")}`)}${m.strength === "limited" && g.strength === "strong" ? c(33, `  limited: ${m.reason}`) : ""}`);
+    out.push(`  ${m.name.padEnd(width)}  ${dots}  ${c(2, `${ids.slice(0, 5).map(clean).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more` : ""}  ${plural(totalOf(m), "point")}`)}${m.strength === "limited" && g.strength === "strong" ? c(33, `  limited: ${m.reason}`) : ""}`);
   }
-  if (g.members.length > 30) out.push(c(2, `  … and ${g.members.length - 30} more`));
+  if (rows.length > 30) out.push(c(2, `  … and ${rows.length - 30} more`));
   out.push("");
   evidence.forEach((e, i) => {
-    out.push(`  ${c(2, col(i))}  ${label(e)} ${c(2, `(${e.detail}, ${plural(e.applicants.length, "applicant")})`)}`);
+    out.push(`  ${c(2, col(i))}  ${label(e)} ${c(2, `(${e.detail}, ${plural(headcount(g, e.applicants), "applicant")})`)}`);
     if (e.example) out.push(...e.example.map((l) => c(2, `       “${wrap(l, 84, "        ")}”`)));
   });
   if (g.evidence.length > 10) out.push(c(2, `  … and ${g.evidence.length - 10} more pieces of evidence`));
@@ -43,7 +44,7 @@ export function renderText(r: Result, color: boolean): string {
   const c = paint(color);
   const strong = r.groups.filter((g) => g.strength === "strong");
   const limited = r.groups.filter((g) => g.strength === "limited");
-  const out = ["", c(1, `${plural(r.applicants, "applicant")} checked`)];
+  const out = ["", c(1, `${counted(r)} checked`)];
   if (notChecked(r)) out.push(c(33, notChecked(r)));
   out.push("");
   if (strong.length) out.push(c(4, "Strong evidence: two or more independent kinds"), "", ...strong.map((g) => groupText(g, c)));

@@ -12,7 +12,7 @@ export function redact(r: Result): Result {
     ...r,
     groups: r.groups.map((g) => ({
       ...g,
-      members: g.members.map((m) => ({ ...m, id: number(m.id), name: `Applicant ${number(m.id)}` })),
+      members: g.members.map((m) => ({ ...m, id: number(m.id), person: number(m.person), name: `Applicant ${number(m.person)}` })),
       evidence: g.evidence.map((e) => ({
         kind: e.kind, points: e.points, key: e.key, detail: e.kind === "resume" ? e.detail : "hidden", applicants: e.applicants.map(number),
       })),

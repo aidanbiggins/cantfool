@@ -74,7 +74,7 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     const value = raw.trim().toLowerCase().replace(/^@/, "");
     for (const v of [value, norm.email(value), norm.phone(value), norm.ip(value), norm.author(value), norm.profile(value)]) if (v) ignored.add(v);
   }
-  const phoneOf = norm.phoneBook([...applicants.map((a) => a.phone), ...(options.ignore ?? [])]);
+  const phoneOf = norm.phoneBook([...applicants.flatMap((a) => norm.phoneParts(a.phone)), ...(options.ignore ?? [])]);
   for (const raw of options.ignore ?? []) {
     const number = phoneOf(raw);
     if (number) ignored.add(number);
@@ -82,14 +82,15 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   const keep = (value: string | null) =>
     value && !ignored.has(value.toLowerCase()) && !ignored.has(value.split("@")[1] ?? "") ? value : null;
 
+  const kept = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => !!v))];
   const fields = applicants.map((a) => ({
-    email: keep(norm.email(a.email)),
-    phone: keep(norm.phone(a.phone)) && keep(phoneOf(a.phone)),
+    emails: kept(norm.emails(a.email).map(keep)),
+    phones: kept(norm.phoneParts(a.phone).map((p) => keep(norm.phone(p)) && keep(phoneOf(p)))),
     device: keep(norm.device(a.device)),
     ip: keep(norm.ip(a.ip)),
     author: keep(norm.author(a.resumeAuthor)),
-    references: [...new Set((a.references ?? []).map((r) => keep(norm.reference(r))).filter((r): r is string => !!r))],
-    profiles: profilesOf(a).map(keep).filter((p): p is string => !!p),
+    references: kept((a.references ?? []).map((r) => keep(norm.reference(r)))),
+    profiles: kept(profilesOf(a).map(keep)),
     lines: a.resume ? readResume(a.resume, a.name) : null,
   }));
 
@@ -102,8 +103,8 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     });
     for (const [value, who] of map) if (who.length > 1) buckets.push({ kind, value, who });
   };
-  collect("email", (i) => [fields[i]!.email]);
-  collect("phone", (i) => [fields[i]!.phone]);
+  collect("email", (i) => fields[i]!.emails);
+  collect("phone", (i) => fields[i]!.phones);
   collect("device", (i) => [fields[i]!.device]);
   collect("ip", (i) => [fields[i]!.ip]);
   collect("author", (i) => [
@@ -111,8 +112,6 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   ]);
   collect("profile", (i) => fields[i]!.profiles);
   collect("reference", (i) => fields[i]!.references);
-  const copies = findCopies(fields.map((f) => f.lines), PARTLY_COPIED);
-
   // The same person applying twice is one person, and needs a shared detail to
   // prove it: two strangers can both be called Maria Garcia.
   const people = new Sets(applicants.length);
@@ -132,15 +131,25 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     }
     for (let x = 0; x < who.length; x++) for (let y = x + 1; y < who.length; y++) mergeIfSame(who[x]!, who[y]!);
   }
+  const firstWith = new Map<string, number>();
+  fields.forEach((f, i) => {
+    if (!f.lines || !isUsable(f.lines)) return;
+    const key = `${norm.nameTokens(applicants[i]!.name).sort().join(" ")}\n${f.lines.words.join(" ")}`, first = firstWith.get(key);
+    if (first === undefined) firstWith.set(key, i); else mergeIfSame(first, i);
+  });
+  const first = new Map<number, number>();
+  const owner = applicants.map((_, i) => { const p = people.find(i); if (!first.has(p)) first.set(p, i); return first.get(p)!; });
+  const copies = findCopies(fields.map((f) => f.lines), PARTLY_COPIED, owner);
   for (const c of copies) mergeIfSame(c.a, c.b);
-  const person = applicants.map((_, i) => people.find(i));
+  const lead = new Map<number, number>();
+  const person = applicants.map((_, i) => { const p = people.find(i); if (!lead.has(p)) lead.set(p, i); return lead.get(p)!; });
   const isSame = (a: number, b: number) => person[a] === person[b];
   const headcount = (who: number[]) => new Set(who.map((i) => person[i])).size;
 
   // One email, phone or profile under names that can't be compared may be one person
   const maybeSame = (a: number, b: number) => {
     const x = fields[a]!, y = fields[b]!;
-    return ((x.email !== null && x.email === y.email) || (x.phone !== null && x.phone === y.phone) || x.profiles.some((p) => y.profiles.includes(p))) &&
+    return (["emails", "phones", "profiles"] as const).some((k) => x[k].some((v) => y[k].includes(v))) &&
       norm.samePerson(applicants[a]!.name, applicants[b]!.name) === "unknown";
   };
   // 李明 and Li Ming with one email or phone probably are
@@ -155,10 +164,13 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     push(pairs, key, item);
   };
   let keys = 0;
-  for (const { kind, value, who } of buckets) {
-    const count = headcount(who);
+  for (const { kind, value, who: all } of buckets) {
+    const count = headcount(all);
     if (count < 2) continue;
     if (POINTS[kind] === 1 && count > CROWD) continue;
+    // Everyone's first application comes before anyone's second, so that the anchors are different people
+    const met = new Set<number>(), again: number[] = [];
+    const who = all.filter((i) => { const p = person[i]!; if (met.has(p)) { again.push(i); return false; } met.add(p); return true; }).concat(again);
     const evidence: Evidence = {
       kind, points: POINTS[kind], detail: norm.mask(kind, value), key: `${kind}-${++keys}`, applicants: [],
     };
@@ -197,16 +209,16 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   const total = (m: Map<Family, number>) => [...m.values()].reduce((a, b) => a + b, 0);
 
   const links = new Sets(n);
-  const kept = new Map<number, Item[]>();
+  const linked = new Map<number, Item[]>();
   for (const [key, items] of pairs) {
     if (total(familyPoints(items)) < LINK) continue;
-    kept.set(key, items);
+    linked.set(key, items);
     links.join(Math.floor(key / n), key % n);
   }
 
   const byMember = new Map<number, { other: number; items: Item[] }[]>();
   const byGroup = new Map<number, [number, Item[]][]>();
-  for (const [key, items] of kept) {
+  for (const [key, items] of linked) {
     const a = Math.floor(key / n), b = key % n;
     push(byMember, a, { other: b, items });
     push(byMember, b, { other: a, items });
@@ -230,6 +242,8 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     return more ? null : "one home or one office would explain all of it";
   };
 
+  const places = new Map(applicants.map((a, i) => [a.id, person[i]!]));
+  const personOf = (id: string) => places.get(id)!;
   const groups: Group[] = [];
   for (const who of links.all()) {
     if (who.length < 2) continue;
@@ -242,19 +256,19 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
       const strong = [inside, ...sure.map((t) => [t])].some((ties) => weakness(ties) === null);
       const points = familyPoints(all.flatMap((t) => t.items));
       return {
-        id: applicants[i]!.id, name: norm.clean(applicants[i]!.name) || "(no name)", strength: strong ? "strong" : "limited",
+        id: applicants[i]!.id, person: applicants[person[i]!]!.id, name: norm.clean(applicants[i]!.name) || "(no name)", strength: strong ? "strong" : "limited",
         families: [...points.keys()], points: Object.fromEntries(points),
         ...(strong ? {} : { reason: weakness(all) ?? (sure.length < all.length ? "some of it may be one person under two names" : "it comes from people who aren't tied to each other") }),
       };
     });
-    const evidence = mergeEvidence(applicants, who, byGroup.get(links.find(who[0]!))!, n);
+    const evidence = mergeEvidence(applicants, who, byGroup.get(links.find(who[0]!))!, personOf);
     if (isHousehold(applicants, who, evidence, headcount(who))) continue;
     // One strong member has nobody to be strongly connected to
     if (headcount(who.filter((_, k) => members[k]!.strength === "strong")) < 2) for (const m of members) if (m.strength === "strong") { m.strength = "limited"; m.reason = "nobody else in this group has strong evidence"; }
     members.sort((a, b) => Number(b.strength === "strong") - Number(a.strength === "strong"));
     const strong = members.filter((m) => m.strength === "strong").length;
     groups.push({
-      id: "", strength: strong >= 2 ? "strong" : "limited", members, evidence, consider: consider(evidence, who.length),
+      id: "", strength: strong >= 2 ? "strong" : "limited", members, evidence, consider: consider(evidence, headcount(who)),
     });
   }
   groups.sort((a, b) => Number(b.strength === "strong") - Number(a.strength === "strong") || b.members.length - a.members.length);
@@ -267,7 +281,7 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   return {
     applicants: n, groups, repeats,
     coverage: {
-      email: have((f) => f.email), phone: have((f) => f.phone), device: have((f) => f.device), ip: have((f) => f.ip),
+      email: have((f) => f.emails.length), phone: have((f) => f.phones.length), device: have((f) => f.device), ip: have((f) => f.ip),
       resume: have((f) => f.lines && isUsable(f.lines)), author: have((f) => f.author), profile: have((f) => f.profiles.length), reference: have((f) => f.references.length),
     },
   };
@@ -288,7 +302,8 @@ function isHousehold(applicants: Applicant[], who: number[], evidence: Evidence[
 }
 
 /** One entry per shared value; resume copies collapse into one entry per cluster. */
-function mergeEvidence(applicants: Applicant[], who: number[], kept: [number, { evidence: Evidence }[]][], n: number): Evidence[] {
+function mergeEvidence(applicants: Applicant[], who: number[], kept: [number, { evidence: Evidence }[]][], person: (id: string) => number): Evidence[] {
+  const n = applicants.length;
   const byKey = new Map<string, { evidence: Evidence; who: Set<number> }>();
   const sets = new Sets(n);
   const overlaps: { a: number; pct: number; points: number; example?: [string, string]; pairs: ResumePair[] }[] = [];
@@ -320,7 +335,7 @@ function mergeEvidence(applicants: Applicant[], who: number[], kept: [number, { 
     out.push({
       kind: "resume", points, key: `resume-${root + 1}`,
       detail: `${lo === hi ? lo : `${lo}-${hi}`}% of lines match`,
-      example, pairs: closest(pairs),
+      example, pairs: closest(pairs, person),
       applicants: who.filter((i) => sets.find(i) === root).map((i) => applicants[i]!.id),
     });
   }
@@ -328,11 +343,16 @@ function mergeEvidence(applicants: Applicant[], who: number[], kept: [number, { 
 }
 
 /** The closest pairs, starting with one for each person so that nobody is left out while there is room. */
-function closest(pairs: ResumePair[]): ResumePair[] {
-  const sorted = [...pairs].sort((a, b) => b.overlap - a.overlap || b.matched - a.matched), shown = new Set<string>();
+function closest(pairs: ResumePair[], person: (id: string) => number): ResumePair[] {
+  const two = new Set<string>(), shown = new Set<string>();
+  const sorted = [...pairs].sort((a, b) => b.overlap - a.overlap || b.matched - a.matched).filter((p) => {
+    // Two people who both applied five times have twenty-five pairs that say the same
+    const key = p.applicants.map(person).sort((a, b) => a - b).join();
+    return !two.has(key) && two.add(key);
+  });
   const first = sorted.filter((p) => {
-    const isNew = p.applicants.some((id) => !shown.has(id));
-    for (const id of p.applicants) shown.add(id);
+    const isNew = p.applicants.some((id) => !shown.has(String(person(id))));
+    for (const id of p.applicants) shown.add(String(person(id)));
     return isNew;
   });
   const chosen = new Set([...first, ...sorted].slice(0, MAX_PAIRS));

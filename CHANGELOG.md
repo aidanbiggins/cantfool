@@ -1,5 +1,15 @@
 # Changes
 
+## 0.5.0
+
+- **Exports from hiring systems.** cantfool knows the headings that Greenhouse, Lever, Ashby, Workable and LinkedIn Talent Hub document, and form questions such as "What is your full name?". It finds the headings below a title.
+- **Several emails or phones per person**, in one cell or in several columns. Before, a cell with two of them matched nobody, and a second column was left out.
+- **Someone who applied for several jobs is one person in the report.** Before, three people with four applications each were shown as twelve applicants.
+- **Fewer missed copies.** When people applied many times, their own resumes made a copied text look like a common template, and more than 60 applications with one phone or device could hide who else used it. In the benchmark, this changes 5 of 9,767 applicants, all of them ring members. The headline numbers stay the same.
+- A `resume` column can hold file names. `--resumes` also uses them to find each person's resume. If the column only has links, cantfool says so and doesn't open them.
+- Excel's "Unicode Text" files are read.
+- **Library:** `email` and `phone` can hold several values, and members have a `person` that is the same for all applications of one person.
+
 ## 0.4.0
 
 - **New evidence: the same LinkedIn, GitHub or GitLab page under different names.** Links are read from resumes, also when they are behind a word such as "LinkedIn", and from spreadsheet columns. It is worth three points and belongs to the resume, so on its own it stays limited, and someone whose resume was copied together with its link stays limited too.

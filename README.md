@@ -50,13 +50,15 @@ If your application form records devices, networks or references, a list finds m
 npx cantfool scan applicants.xlsx --html report.html
 ```
 
-Excel (`.xlsx`), CSV, a JSON array or JSON lines. From an Excel file, it reads the first sheet that isn't hidden or empty. Only a name is required. Each extra column lets it check more. There is an [example](examples/applicants.csv) to copy.
+Excel (`.xlsx`), CSV, a JSON array or JSON lines. If you have an old `.xls` file, which Greenhouse may send, open it and save it as `.xlsx`. From an Excel file, it reads the first sheet that isn't hidden or empty. Only a name is required. Each extra column lets it check more. There is an [example](examples/applicants.csv) to copy.
+
+An export from Greenhouse, Lever, Ashby, Workable, LinkedIn Talent Hub or a form needs no renaming. cantfool knows the headings that those systems document, finds them below a title, and reads several emails or phones in one cell. These headings come from public help pages, not from real accounts, so check the line that says which columns weren't used.
 
 | Column | Example |
 |---|---|
 | `name`, or `first name` and `last name` | Ada Vance |
 | `id` | A-1042 |
-| `email`, `phone` | |
+| `email`, `phone` | Several are fine, separated by `;` or in columns of their own |
 | `resume`, or `resume file` | The resume as plain text, or a file next to the spreadsheet |
 | `resume author` | The author field of the file |
 | `linkedin`, `github` | Address of their page |
@@ -65,7 +67,7 @@ Excel (`.xlsx`), CSV, a JSON array or JSON lines. From an Excel file, it reads t
 
 If you use CSV, save it as "CSV UTF-8". Format phone numbers as text, or Excel drops the zero at the start.
 
-If you have the resumes too, in a folder or `.zip` file, add them. Each one goes to the person whose email or phone is in it:
+If you have the resumes too, in a folder or `.zip` file, add them. Each one goes to the person whose row names the file, or whose email or phone is in it:
 
 ```bash
 npx cantfool scan applicants.xlsx --resumes resumes.zip --html report.html
@@ -129,7 +131,7 @@ Other rules protect people who did nothing wrong:
 - Three similar lines are not a copied resume, unless the whole text is the same. In real resumes, strangers often share that many.
 - Wording that appears in many resumes, such as a template, loses weight.
 - Up to three people who seem to have the same family name are treated as relatives when they share a phone or laptop, unless they also share a resume or a profile link.
-- One person applying twice is one person, also when they write "Sam" once and "Samuel, MBA" the next time. Names are compared in any script.
+- One person applying twice, or for ten jobs, is one person, also when they write "Sam" once and "Samuel, MBA" the next time. Names are compared in any script.
 - When a ring copies a stranger's resume, the stranger stays in the limited tier, also when they share a laptop with someone at home. If they share a network or a reference with the ring too, they can end up strong.
 
 All of it is in [`src/detect.ts`](src/detect.ts).
@@ -161,9 +163,9 @@ That was before profile links counted. With them, 10,000 other CVs from the same
 
 ### What has and hasn't been tested
 
-Tested: the automated tests on Linux and Windows with Node 22, 24 and 26 and on macOS with Node 24, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. It was also run on public test files from other projects: 469 Word files, 308 of them saved by Word itself, and 1,876 PDFs, many of them made to break PDF readers. For 453 of the Word files it found what macOS finds. For 132 of 137 `.odt` files it found what macOS finds. Of 323 public Excel files that could be compared, 283 of them saved by Excel, 313 gave the same cells as [openpyxl](https://openpyxl.readthedocs.io). Only 15 PDFs saved by Word had enough text to compare, and those matched. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
+Tested: the automated tests on Linux and Windows with Node 22, 24 and 26 and on macOS with Node 24, the demo, the benchmark, and folders of invented PDF and `.docx` resumes in several layouts, in Latin, Chinese and Cyrillic script. The PDF reader was also compared with `pdftotext` on 48 PDFs made by Chrome, macOS, LaTeX and Typst: leaving out one damaged file and one scan, both found the same email and phone in all 46, and the same name in 45. It was also run on public test files from other projects: 469 Word files, 308 of them saved by Word itself, and 1,876 PDFs, many of them made to break PDF readers. For 453 of the Word files it found what macOS finds. For 132 of 137 `.odt` files it found what macOS finds. Of 323 public Excel files that could be compared, 283 of them saved by Excel, 313 gave the same cells as [openpyxl](https://openpyxl.readthedocs.io). For 60 public Google Sheets, the Excel export gave the same text as Google's own CSV export. Only 15 PDFs saved by Word had enough text to compare, and those matched. The web page was tested in Chrome, Firefox and Safari's engine (WebKit).
 
-Not tested: spreadsheets exported by Google Sheets or Numbers, a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took 30 to 40 seconds and up to 1.4 GB of memory.
+Not tested: spreadsheets exported by Numbers, exports from real hiring system accounts, a real hiring pipeline with real rings in it, or lists longer than 20,000 applicants. 20,000 invented applicants took about 25 seconds and 0.9 GB of memory on one Mac.
 
 ## Before you use this on real people
 

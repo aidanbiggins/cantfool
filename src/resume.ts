@@ -1,6 +1,6 @@
 import { readDocx } from "./docx.js";
 import type { Row } from "./input.js";
-import { clean, email, fold, nameTokens, ownPart, ownProfiles, phone, phoneBook, profile, samePerson } from "./normalize.js";
+import { clean, email, emails, fold, nameTokens, ownPart, ownProfiles, phone, phoneBook, phoneParts, profile, samePerson } from "./normalize.js";
 import { readOdt } from "./odt.js";
 import type { Applicant } from "./types.js";
 import { zipEntries } from "./zip.js";
@@ -217,24 +217,35 @@ export async function fillResumes(people: Row[], find: (file: string) => Source,
   return unread;
 }
 
+/** Files that a spreadsheet names and that weren't next to it, but turned up in the pile. */
+export const stillUnread = (unread: Unread[], people: Row[]): Unread[] => {
+  const found = new Set(people.filter((p) => p.resume).map((p) => p.resumeFile?.trim()));
+  return unread.filter((u) => !found.has(u.file));
+};
+
 /**
- * Give a pile of resumes to the people in a spreadsheet, by the email or phone in each resume.
+ * Give a pile of resumes to the people in a spreadsheet, by the file name in the spreadsheet or the email or phone in each resume.
  * A name alone never decides: two applicants can have the same one. It only settles which of
  * the people behind a shared email or phone a resume belongs to.
  */
 export async function matchResumes(people: Row[], sources: Source[], readPdf: PdfReader, progress?: (done: number) => void): Promise<{ matched: number; unread: Unread[] }> {
   const { people: resumes, unread } = await readResumes(sources, readPdf, progress);
-  const phoneOf = phoneBook([...people, ...resumes].map((p) => p.phone));
-  const index = (key: (p: Applicant) => string | null) => {
+  const phoneOf = phoneBook([...people, ...resumes].flatMap((p) => phoneParts(p.phone)));
+  const index = (keys: (p: Row) => (string | null)[]) => {
     const map = new Map<string, Row[]>();
-    for (const p of people) { const k = key(p); if (k) map.set(k, [...(map.get(k) ?? []), p]); }
-    return (p: Applicant) => map.get(key(p) ?? "") ?? [];
+    for (const p of people) for (const k of new Set(keys(p))) if (k) map.set(k, [...(map.get(k) ?? []), p]);
+    return (p: Row) => [...new Set(keys(p).flatMap((k) => map.get(k ?? "") ?? []))];
   };
-  const byEmail = index((p) => email(p.email)), byPhone = index((p) => phoneOf(p.phone));
+  const byEmail = index((p) => emails(p.email)), byPhone = index((p) => phoneParts(p.phone).map(phoneOf));
+  // A file that the spreadsheet names, unless several files are called "resume.pdf"
+  const fileName = (path: string | undefined) => path?.trim().split(/[\\/]/).at(-1)!.toLowerCase() ?? "";
+  const byFile = index((p) => [fileName(p.resumeFile)]), files = new Map<string, number>();
+  for (const s of sources) files.set(fileName(s.file), (files.get(fileName(s.file)) ?? 0) + 1);
   let matched = 0;
   for (const r of resumes) {
     const text = r.resume!, name = r.name || guessName(r.id, text, r.email).name;
-    const found = [byEmail(r), byPhone(r)].find((list) => list.length) ?? [];
+    const listed = files.get(fileName(r.id)) === 1 ? byFile({ ...r, resumeFile: r.id }) : [];
+    const found = [listed, byEmail(r), byPhone(r)].find((list) => list.length) ?? [];
     const named = found.length > 1 ? found.filter((p) => samePerson(p.name, name) === "yes") : found;
     // One person who applied twice, with one resume: it belongs to both applications
     const owners = named.length > 1 && !named.every((p) => samePerson(p.name, named[0]!.name) === "yes") ? [] : named;

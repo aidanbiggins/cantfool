@@ -73,7 +73,7 @@ export function readResume(text: string, name: string): Resume {
  * have millions of them. Pairs survive small edits: swapping one word in fourteen
  * changes few of them.
  */
-function pairIndex(lines: { doc: number; line: Line }[]) {
+function pairIndex(lines: { doc: number; owner: number; line: Line }[]) {
   const wordIds = new Map<string, number>(), pairIds = new Map<number, number>();
   const pairs = lines.map(({ line }) => {
     const words = line.words.map((w) => {
@@ -93,22 +93,37 @@ function pairIndex(lines: { doc: number; line: Line }[]) {
     return Uint32Array.from(own);
   });
   const size = pairIds.size, docs = new Uint32Array(size), last = new Int32Array(size).fill(-1);
+  // Lines of one person follow each other here, so that counting people needs no lists
+  for (const i of lines.map((_, i) => i).sort((a, b) => lines[a]!.owner - lines[b]!.owner)) {
+    const { owner } = lines[i]!;
+    for (const p of pairs[i]!) if (last[p] !== owner) { docs[p]!++; last[p] = owner; }
+  }
   // The lines that contain pair p are where[start[p]] up to where[start[p + 1]]
   const start = new Uint32Array(size + 1);
-  pairs.forEach((own, i) => {
-    for (const p of own) {
-      start[p + 1]!++;
-      if (last[p] !== lines[i]!.doc) { docs[p]!++; last[p] = lines[i]!.doc; }
-    }
-  });
+  for (const own of pairs) for (const p of own) start[p + 1]!++;
   for (let p = 0; p < size; p++) start[p + 1]! += start[p]!;
   const where = new Uint32Array(start[size]!), next = start.slice();
   pairs.forEach((own, i) => { for (const p of own) where[next[p]!++] = i; });
   return { pairs, docs, start, where };
 }
 
-/** Find resumes that reuse each other's lines, including lightly reworded ones. */
-export function findCopies(resumes: (Resume | null)[], minOverlap: number): Copy[] {
+/**
+ * Find resumes that reuse each other's lines, including lightly reworded ones.
+ * `owner` says whose they are: wording isn't common because one person applied for ten jobs.
+ */
+export function findCopies(all: (Resume | null)[], minOverlap: number, owner: number[] = all.map((_, i) => i)): Copy[] {
+  // One resume that a person sent with ten applications is compared once
+  const sent = new Map<string, number>(), twins = new Map<number, number[]>(), round = new Map<number, number>();
+  const turn = new Int32Array(all.length);
+  const resumes = all.map((r, i) => {
+    if (!r) return null;
+    const key = `${owner[i]}\n${r.words.join(" ")}`, first = sent.get(key);
+    if (first !== undefined) { twins.set(first, [...(twins.get(first) ?? []), i]); return null; }
+    sent.set(key, i);
+    turn[i] = round.get(owner[i]!) ?? 0;
+    round.set(owner[i]!, turn[i]! + 1);
+    return r;
+  });
   const docs = resumes.map((r) => r?.lines ?? null);
   const copies: Copy[] = [];
   // Word-for-word copies, whatever their layout or length
@@ -125,8 +140,10 @@ export function findCopies(resumes: (Resume | null)[], minOverlap: number): Copy
     }
   });
 
-  const lines: { doc: number; line: Line }[] = [];
-  docs.forEach((doc, i) => { if (doc && doc.length >= MIN_LINES) for (const line of doc) lines.push({ doc: i, line }); });
+  const lines: { doc: number; owner: number; line: Line }[] = [];
+  // Only so many are compared, so everyone's first resume comes before anyone's second
+  const order = docs.map((_, i) => i).sort((a, b) => turn[a]! - turn[b]! || a - b);
+  for (const i of order) if ((docs[i]?.length ?? 0) >= MIN_LINES) for (const line of docs[i]!) lines.push({ doc: i, owner: owner[i]!, line });
 
   const { pairs, docs: docsWith, start, where } = pairIndex(lines);
   const linesWith = (p: number) => start[p + 1]! - start[p]!;
@@ -192,5 +209,6 @@ export function findCopies(resumes: (Resume | null)[], minOverlap: number): Copy
       copies.push({ a, b, overlap: Math.min(1, overlap), matched: matches.size, example, lines: clearest.sort((x, y) => x.m - y.m).map((s) => s.pair) });
     }
   }
-  return copies;
+  // Every application is tied to the other person
+  return copies.flatMap((c) => [c, ...(twins.get(c.a) ?? []).map((a) => ({ ...c, a })), ...(twins.get(c.b) ?? []).map((b) => ({ ...c, b }))]);
 }

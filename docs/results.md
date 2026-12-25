@@ -2,7 +2,7 @@
 
 | What counts as flagged | Precision | Recall | Worst population (precision / recall) |
 |---|---|---|---|
-| **Strong evidence** | 87% | 55% | 82% / 45% |
+| **Strong evidence** | 87% | 55% | 83% / 45% |
 | Strong or limited evidence | 73% | 90% | 68% / 82% |
 | Baseline: same email, phone or device | 68% | 73% | 67% / 69% |
 
@@ -10,9 +10,9 @@
 
 | Scenario | What they share | Strong | Limited | Missed |
 |---|---|---|---|---|
-| One operator, one laptop | Same device and network, one resume with new employers and a third of the bullets replaced | 93% | 7% | 0% |
-| Shared phone handler | One phone number answers for everyone; separate devices; reworded resumes | 92% | 8% | 0% |
-| Laptop farm | 25 to 30 applicants on five devices, resumes from three masters | 89% | 11% | 0% |
+| One operator, one laptop | Same device and network, one resume with new employers and a third of the bullets replaced | 94% | 6% | 0% |
+| Shared phone handler | One phone number answers for everyone; separate devices; reworded resumes | 94% | 6% | 0% |
+| Laptop farm | 25 to 30 applicants on five devices, resumes from three masters | 90% | 10% | 0% |
 | Resume mill | Same writer and copied resume, nothing else in common | 0% | 79% | 21% |
 | Shared references | New devices and networks; the same two references and a half-replaced resume | 0% | 57% | 43% |
 | AI-rewritten resumes | Fresh resume for every applicant; only the device is shared | 0% | 100% | 0% |

@@ -44,11 +44,36 @@ export function notChecked(r: Result): string {
   return missing.length ? `Not checked, because the input has no usable values: ${missing.join(", ")}.` : "";
 }
 
-export function headline(g: Group): string {
-  const strong = g.members.filter((m) => m.strength === "strong").length;
-  if (g.strength === "strong") {
-    const rest = g.members.length - strong;
-    return `${strong} applicants tied together by independent evidence${rest ? `, ${rest} more by limited evidence` : ""}`;
+/** How many people sent these applications. */
+export const headcount = (g: Group, ids: string[] = g.members.map((m) => m.id)): number => {
+  const who = new Set(ids);
+  return new Set(g.members.filter((m) => who.has(m.id)).map((m) => m.person)).size;
+};
+
+/** "3 applicants", or "3 applicants (12 applications)" when some applied more than once. */
+export const counted = (r: Result): string => {
+  const people = r.applicants - r.repeats.reduce((sum, p) => sum + p.applicants.length - 1, 0);
+  return `${people} applicant${people === 1 ? "" : "s"}${people < r.applicants ? ` (${r.applicants} applications)` : ""}`;
+};
+
+/** Someone who applied for five jobs with the same details is one line in the report. */
+export interface Row { ids: string[]; member: Member }
+export function rowsOf(g: Group): Row[] {
+  const rows = new Map<string, Row>();
+  for (const m of g.members) {
+    const key = JSON.stringify([m.person, m.strength, m.reason, m.points, g.evidence.filter((e) => e.applicants.includes(m.id)).map((e) => e.key)]);
+    const row = rows.get(key);
+    if (row) row.ids.push(m.id); else rows.set(key, { ids: [m.id], member: m });
   }
-  return `${g.members.length} applicants connected by limited evidence`;
+  return [...rows.values()];
+}
+
+export function headline(g: Group): string {
+  const people = headcount(g), strong = headcount(g, g.members.filter((m) => m.strength === "strong").map((m) => m.id));
+  const total = g.members.length > people ? ` (${g.members.length} applications)` : "";
+  if (g.strength === "strong") {
+    const rest = people - strong;
+    return `${strong} applicants tied together by independent evidence${rest ? `, ${rest} more by limited evidence` : ""}${total}`;
+  }
+  return `${people} applicants connected by limited evidence${total}`;
 }

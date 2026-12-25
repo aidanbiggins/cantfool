@@ -2,7 +2,7 @@ import { renderBody, renderHtml, trace } from "../src/html.js";
 import { readTableFile } from "../src/input.js";
 import { clean } from "../src/normalize.js";
 import { readPdf, type PdfJs } from "../src/pdf.js";
-import { fillResumes, matchResumes, openZips, readResumes, TimeoutError, unreadSummary, type PdfReader, type Source } from "../src/resume.js";
+import { fillResumes, matchResumes, openZips, readResumes, stillUnread, TimeoutError, unreadSummary, type PdfReader, type Source } from "../src/resume.js";
 import { redact, renderCsv } from "../src/share.js";
 import { demoPopulation } from "../src/synthetic.js";
 import type { Applicant, Result } from "../src/types.js";
@@ -85,7 +85,7 @@ async function check(files: Dropped[]): Promise<void> {
       const table = await readTableFile(await tables[0].bytes());
       const named = new Set<Source>();
       const folder = tables[0].file.replace(/[^/]*$/, "");
-      const unread = await fillResumes(table.people, (name) => {
+      let unread = await fillResumes(table.people, (name) => {
         const path = name.replace(/\\/g, "/").replace(/^\.\//, "");
         const found = sources.find((s) => s.file === folder + path) ?? sources.find((s) => s.file === path);
         if (!found) throw new Error("not dropped together with the spreadsheet");
@@ -96,8 +96,8 @@ async function check(files: Dropped[]): Promise<void> {
       const left = sources.filter((s) => isResume(s) && !named.has(s));
       if (left.length) {
         const matched = await matchResumes(people, left, pdfReader, (done) => say(`Reading ${done + 1} of ${left.length}…`));
-        unread.push(...matched.unread);
-        notes.push(`Found the resumes of ${people.filter((p) => p.resume).length} of ${people.length} applicants, by the email or phone in each resume.`);
+        unread = [...stillUnread(unread, people), ...matched.unread];
+        notes.push(`Found the resumes of ${people.filter((p) => p.resume).length} of ${people.length} applicants, by file name, email or phone.`);
       }
       if (table.others.length) notes.push(`Only the first sheet was read. Not checked: ${table.others.slice(0, 10).map(clean).join(", ")}`);
       if (table.unused.length) notes.push(`Columns not used: ${table.unused.slice(0, 20).map(clean).join(", ")}`);

@@ -88,9 +88,9 @@ describe("input that hides a connection", () => {
     for (const text of ["Ada Vance <Ada@Example.com>", "ada@example.com.", "\u200bada@example.com"]) assert.equal(email(text), "ada@example.com", text);
   });
 
-  it("lists a second column that it didn't use, and keeps repeated ones", () => {
+  it("uses every phone column, and keeps repeated ones", () => {
     const { people, unused } = readTable("name,phone,mobile,cell\nAda Vance,4155550101,4155550142,4155550101\n");
-    assert.deepEqual([people[0]!.phone, unused], ["4155550101", ["mobile"]]);
+    assert.deepEqual([people[0]!.phone, unused], ["4155550101; 4155550142", []]);
     assert.equal(readTable("name,email,email\nAda Vance,x@example.com,\n").people[0]!.email, "x@example.com");
   });
 

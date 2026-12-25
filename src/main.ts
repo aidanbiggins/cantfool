@@ -8,7 +8,7 @@ import { renderHtml } from "./html.js";
 import { readTableFile } from "./input.js";
 import { clean, isMangledPhone } from "./normalize.js";
 import { renderText } from "./report.js";
-import { unreadSummary, type Unread } from "./resume.js";
+import { stillUnread, unreadSummary, type Unread } from "./resume.js";
 import { redact, renderCsv } from "./share.js";
 import { demoPopulation } from "./synthetic.js";
 import type { Applicant, Result } from "./types.js";
@@ -25,7 +25,7 @@ Options
   --html <file>     Also write the evidence graph as a web page
   --csv <file>      Also write the connected applicants as a spreadsheet
   --resumes <path>  Folder or .zip file with the resumes of the people in the list,
-                    found by the email or phone in each resume
+                    found by file name, email or phone
   --redact          Leave out names, details and resume text, to share a result
   --json            Print machine-readable results
   --ignore <value>  Value shared for a good reason, such as an agency's phone
@@ -77,11 +77,11 @@ async function load(path: string, resumes?: string): Promise<{ people: Applicant
   if (unused.length) console.error(`Columns not used: ${unused.slice(0, 20).map(clean).join(", ")}${unused.length > 20 ? ", …" : ""}. The README lists the names it knows.`);
   const mangled = people.filter((p) => p.phone && isMangledPhone(p.phone)).length;
   if (mangled) console.error(`Warning: skipped ${mangled} phone number(s) that a spreadsheet shortened, like 4.47911E+11. Format the column as text and export again.`);
-  const unread = await attachResumes(people, path);
+  let unread = await attachResumes(people, path);
   if (resumes) {
     const found = await watched((progress) => matchFolder(people, resumes, progress));
     console.error(`Found the resumes of ${people.filter((p) => p.resume).length} of ${people.length} applicants.`);
-    unread.push(...found.unread);
+    unread = [...stillUnread(unread, people), ...found.unread];
   }
   return { people, unread };
 }

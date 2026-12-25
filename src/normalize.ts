@@ -119,8 +119,25 @@ export function email(raw: string | undefined): string | null {
   return `${local}@${domain}`;
 }
 
+/** At most this many addresses or numbers of one person. Applicants control this text. */
+const MAX_VALUES = 10;
+
+/** "a@example.com, b@example.com" or "Work: a@example.com": exports put several into one cell. */
+export const emails = (raw: string | undefined): string[] => {
+  const parts = limit(raw ?? "").split(/[,;|\r\n]|(?<=@\S+)\s+/).map((part) => email(part.replace(/^[^@:]{1,30}:/, "")));
+  return [...new Set(parts.filter((e): e is string => !!e))].slice(0, MAX_VALUES);
+};
+
+/** The same for phone numbers, as written: the country code matters later. */
+export const phoneParts = (raw: string | undefined): string[] => {
+  const text = limit(raw ?? "");
+  const parts = text.split(/[,;|\r\n]|\s\/\s|(?<=[\d)])\s+(?=\p{L}{1,20}:)/u).filter((part) => phone(part) || isMangledPhone(part));
+  // "4,155,550,142" is one number that a spreadsheet formatted
+  return parts.length ? parts.slice(0, MAX_VALUES) : text.trim() ? [text] : [];
+};
+
 /** Excel turns long phone numbers into this, and the lost digits make strangers match. */
-export const isMangledPhone = (raw: string) => /\d[eE]\+?\d{1,2}\s*$/.test(limit(raw));
+export const isMangledPhone = (raw: string) => limit(raw).split(";").some((part) => /\d[eE]\+?\d{1,2}\s*$/.test(part));
 
 export function phone(raw: string | undefined): string | null {
   if (raw && isMangledPhone(raw)) return null;

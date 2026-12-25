@@ -4,6 +4,7 @@ export interface Applicant {
   name: string;
   /** Set when your data has it separately. Used to recognize relatives. */
   surname?: string;
+  /** Someone can have several, separated by commas, semicolons or line breaks. The same goes for phone numbers. */
   email?: string;
   phone?: string;
   /** Plain text of the resume. */
@@ -66,6 +67,8 @@ export interface ResumePair {
 
 export interface Member {
   id: string;
+  /** The same for all applications of one person: the id of one of them. */
+  person: string;
   name: string;
   /** "strong": tied in by two independent kinds of evidence. "limited": by one. */
   strength: "strong" | "limited";

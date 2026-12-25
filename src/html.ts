@@ -1,4 +1,4 @@
-import { difference, FAMILY_LABEL, headline, label, notChecked, sumOf, type Piece } from "./explain.js";
+import { difference, FAMILY_LABEL, counted, headcount, headline, label, notChecked, rowsOf, sumOf, type Piece } from "./explain.js";
 import { FAMILY, type Family, type Group, type ResumePair, type Result } from "./types.js";
 
 /** Everything here comes from applicants, so everything is escaped. */
@@ -28,7 +28,7 @@ const shortId = (id: string) => { const file = id.split(/[\\/]/).at(-1)!; return
 const DRAWN = 16;
 
 function graph(g: Group): string {
-  const people = g.members, evidence = g.evidence.slice(0, DRAWN);
+  const rows = rowsOf(g), people = rows.map((r) => r.member), evidence = g.evidence.slice(0, DRAWN);
   const rowP = 30, rowE = 48;
   const height = Math.max(people.length * rowP, evidence.length * rowE) + 16;
   const y = (i: number, count: number) => (height / count) * (i + 0.5);
@@ -43,17 +43,24 @@ function graph(g: Group): string {
     });
   });
   const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  const idsOf = (i: number) => rows[i]!.ids.join(", "), shown = (i: number) => (rows[i]!.ids.length > 1 ? `${rows[i]!.ids.length} times` : shortId(rows[i]!.ids[0]!));
   const nodes = people.map((m, i) =>
-    `<g class="node" data-p="p${i}" tabindex="0" role="img"><title>${esc(m.name)}, ${esc(m.id)}: ${m.strength} evidence</title><rect x="0" y="${(y(i, people.length) - rowP / 2).toFixed(1)}" width="${px + 14}" height="${rowP}" fill="transparent"/><text x="${px - 14}" y="${(y(i, people.length) + 4).toFixed(1)}" text-anchor="end">${esc(cut(m.name, 22))} <tspan class="muted">${esc(shortId(m.id))}</tspan></text><circle class="person ${m.strength}" cx="${px}" cy="${y(i, people.length).toFixed(1)}" r="6"/></g>`);
+    `<g class="node" data-p="p${i}" tabindex="0" role="img"><title>${esc(m.name)}, ${esc(idsOf(i))}: ${m.strength} evidence</title><rect x="0" y="${(y(i, people.length) - rowP / 2).toFixed(1)}" width="${px + 14}" height="${rowP}" fill="transparent"/><text x="${px - 14}" y="${(y(i, people.length) + 4).toFixed(1)}" text-anchor="end">${esc(cut(m.name, 22))} <tspan class="muted">${esc(shown(i))}</tspan></text><circle class="person ${m.strength}" cx="${px}" cy="${y(i, people.length).toFixed(1)}" r="6"/></g>`);
   const hubs = evidence.map((e, j) => {
     const cy = y(j, evidence.length);
-    return `<g class="node" data-e="e${j}" tabindex="0" role="img"><title>${esc(label(e))}: ${esc(e.detail)}, ${e.applicants.length} applicants</title><rect x="${ex - 14}" y="${(cy - rowE / 2).toFixed(1)}" width="254" height="${rowE}" fill="transparent"/><rect class="hub ${FAMILY[e.kind]}" x="${ex - 7}" y="${(cy - 7).toFixed(1)}" width="14" height="14" rx="4"/><text x="${ex + 16}" y="${(cy - 2).toFixed(1)}">${esc(label(e))}</text><text class="muted" x="${ex + 16}" y="${(cy + 14).toFixed(1)}">${esc(cut(e.detail, 24))}, ${e.applicants.length} people</text></g>`;
+    return `<g class="node" data-e="e${j}" tabindex="0" role="img"><title>${esc(label(e))}: ${esc(e.detail)}, ${headcount(g, e.applicants)} applicants</title><rect x="${ex - 14}" y="${(cy - rowE / 2).toFixed(1)}" width="254" height="${rowE}" fill="transparent"/><rect class="hub ${FAMILY[e.kind]}" x="${ex - 7}" y="${(cy - 7).toFixed(1)}" width="14" height="14" rx="4"/><text x="${ex + 16}" y="${(cy - 2).toFixed(1)}">${esc(label(e))}</text><text class="muted" x="${ex + 16}" y="${(cy + 14).toFixed(1)}">${esc(cut(e.detail, 24))}, ${headcount(g, e.applicants)} people</text></g>`;
   });
   return `<div class="scroll wide"><svg viewBox="0 0 780 ${height}" width="780" role="group" aria-label="Which applicants share which evidence">${edges.join("")}${nodes.join("")}${hubs.join("")}</svg></div>`;
 }
 
+/** Each person once, also when they applied three times. */
+const namesOf = (g: Group, ids: string[]): string => {
+  const names = [...new Map(g.members.filter((m) => ids.includes(m.id)).map((m) => [m.person, m.name])).values()];
+  return esc(names.slice(0, 12).join(", ")) + (names.length > 12 ? ` and ${names.length - 12} more` : "");
+};
+
 /** The graph, and on a narrow screen the same as a list. */
-export const graphFigure = (g: Group): string => `${graph(g)}<ul class="narrow">${g.evidence.slice(0, DRAWN).map((e) => `<li><i class="${FAMILY[e.kind]}"></i><b>${esc(label(e))}</b> <span class="muted">${esc(e.detail)}</span><br>${esc(g.members.filter((m) => e.applicants.includes(m.id)).slice(0, 12).map((m) => m.name).join(", "))}${e.applicants.length > 12 ? ` and ${e.applicants.length - 12} more` : ""}</li>`).join("")}</ul>`;
+export const graphFigure = (g: Group): string => `${graph(g)}<ul class="narrow">${g.evidence.slice(0, DRAWN).map((e) => `<li><i class="${FAMILY[e.kind]}"></i><b>${esc(label(e))}</b> <span class="muted">${esc(e.detail)}</span><br>${namesOf(g, e.applicants)}</li>`).join("")}</ul>`;
 
 const pieces = (list: Piece[]) => list.map((p) => (p.differs ? `<mark>${esc(p.text)}</mark>` : esc(p.text))).join(" ");
 
@@ -70,8 +77,8 @@ function section(g: Group): string {
   const used = FAMILIES.filter((f) => g.evidence.some((e) => FAMILY[e.kind] === f));
   const pairs = g.evidence.flatMap((e) => e.pairs ?? []);
   const quotes = pairs.length ? `<h4>Compare the resumes</h4><p class="muted">Lines that say the same thing. The words that differ are underlined.</p>${pairs.slice(0, 20).map((p, i) => comparison(p, (id) => names.get(id) ?? id, i === 0)).join("")}` : "";
-  const rows = g.members.map((m) =>
-    `<tr><td>${esc(m.name)}</td><td>${esc(m.id)}</td><td>${m.strength === "strong" ? "Strong" : `Limited${m.reason ? `: ${esc(m.reason)}` : ""}`}</td><td>${esc(sumOf(m))}</td><td>${esc(g.evidence.filter((e) => e.applicants.includes(m.id)).map((e) => `${label(e).toLowerCase()} (${e.detail})`).join(", "))}</td></tr>`).join("");
+  const rows = rowsOf(g).map(({ ids, member: m }) =>
+    `<tr><td>${esc(m.name)}</td><td>${esc(ids.join(", "))}</td><td>${m.strength === "strong" ? "Strong" : `Limited${m.reason ? `: ${esc(m.reason)}` : ""}`}</td><td>${esc(sumOf(m))}</td><td>${esc(g.evidence.filter((e) => e.applicants.includes(m.id)).map((e) => `${label(e).toLowerCase()} (${e.detail})`).join(", "))}</td></tr>`).join("");
   return `<section><h3>${esc(g.id)}. ${esc(headline(g))}</h3>
 <ul class="legend">${used.map((f) => `<li><i class="${f}"></i>${FAMILY_LABEL[f]}</li>`).join("")}${g.members.some((m) => m.strength === "limited") && g.strength === "strong" ? `<li><b class="ring"></b>Tied in by limited evidence</li>` : ""}</ul>
 ${graphFigure(g)}
@@ -108,7 +115,7 @@ export function trace(root: ParentNode): void {
 export function renderBody(r: Result, note = "This page contains personal data and works offline."): string {
   const strong = r.groups.filter((g) => g.strength === "strong"), limited = r.groups.filter((g) => g.strength === "limited");
   const repeats = r.repeats.slice(0, 50).map((p) => `<li>${esc(p.name)} <span class="muted">${esc(p.applicants.join(", "))}</span></li>`).join("");
-  return `<h1>${strong.length ? `${strong.length} connected ${strong.length === 1 ? "group" : "groups"} among ${r.applicants} applicants` : `No strongly connected groups among ${r.applicants} applicants`}</h1>
+  return `<h1>${strong.length ? `${strong.length} connected ${strong.length === 1 ? "group" : "groups"} among ${counted(r)}` : `No strongly connected groups among ${counted(r)}`}</h1>
 <p class="muted">A connection is a reason to talk to someone, never a reason to reject them. ${esc(note)}</p>${notChecked(r) ? `<p>${esc(notChecked(r))}</p>` : ""}
 ${strong.length ? `<h2>Strong evidence</h2><p class="muted">At least two independent kinds of evidence.<span class="wide"> Point at a name or a clue to trace it.</span></p>${strong.map(section).join("")}` : ""}
 ${limited.length ? `<h2>Limited evidence</h2><p class="muted">One kind of evidence, or a weak combination. Worth a question, not a finding.</p>${limited.map(section).join("")}` : ""}
