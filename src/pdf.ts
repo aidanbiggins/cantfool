@@ -9,7 +9,7 @@ interface PdfDocument {
   getPage(n: number): Promise<{ getTextContent(): Promise<{ items: unknown[] }>; getAnnotations(): Promise<FormField[]> }>;
   getMetadata(): Promise<{ info?: { Author?: unknown } }>;
 }
-interface FormField { fieldType?: string; fieldValue?: unknown; password?: boolean }
+interface FormField { fieldType?: string; fieldValue?: unknown; password?: boolean; url?: unknown }
 export interface TextItem { str: string; transform: number[]; width: number; hasEOL: boolean }
 
 const MAX_PAGES = 15;
@@ -50,7 +50,7 @@ export function pageLines(items: TextItem[]): { text: string; size: number }[] {
 export async function readPdf(pdfjs: PdfJs, data: Uint8Array, options: Record<string, unknown> = {}): Promise<ResumeText> {
   const task = pdfjs.getDocument({ data, verbosity: 0, cMapPacked: true, ...options });
   try {
-    const file = await task.promise, pages: string[] = [];
+    const file = await task.promise, pages: string[] = [], links: string[] = [];
     for (let n = 1; n <= Math.min(file.numPages, MAX_PAGES); n++) {
       const page = await file.getPage(n), { items } = await page.getTextContent();
       const lines = pageLines(items.slice(0, MAX_ITEMS).filter((i): i is TextItem => typeof (i as TextItem).str === "string"));
@@ -58,7 +58,9 @@ export async function readPdf(pdfjs: PdfJs, data: Uint8Array, options: Record<st
       const top = lines.reduce((best, l) => (l.size > best.size && /\p{L}{2}/u.test(l.text) ? l : best), { text: "", size: 0 });
       if (n === 1 && lines[0] && top.size > lines[0].size * 1.2) lines.splice(0, 0, ...lines.splice(lines.indexOf(top), 1));
       // What someone typed into a form is stored apart from the page
-      const typed = (await page.getAnnotations().catch(() => [])).slice(0, MAX_ITEMS).filter((f) => (f.fieldType === "Tx" || f.fieldType === "Ch") && !f.password)
+      const extras = (await page.getAnnotations().catch(() => [])).slice(0, MAX_ITEMS);
+      for (const { url } of extras) if (typeof url === "string") links.push(url.slice(0, 500));
+      const typed = extras.filter((f) => (f.fieldType === "Tx" || f.fieldType === "Ch") && !f.password)
         .flatMap((f) => f.fieldValue).filter((v): v is string => typeof v === "string" && v.trim() !== "");
       pages.push([...lines.map((l) => l.text), ...typed].join("\n"));
     }
@@ -69,6 +71,7 @@ export async function readPdf(pdfjs: PdfJs, data: Uint8Array, options: Record<st
         // Some fonts store 高 as ⾼, a look-alike that means "the radical 高"
         .replace(/[\u2f00-\u2fdf]/g, (c) => c.normalize("NFKC")),
       author: typeof author === "string" && author.trim() ? author.trim().slice(0, 300) : undefined,
+      links,
     };
   } finally {
     await task.destroy();

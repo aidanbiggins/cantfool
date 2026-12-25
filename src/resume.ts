@@ -1,6 +1,6 @@
 import { readDocx } from "./docx.js";
 import type { Row } from "./input.js";
-import { clean, email, fold, nameTokens, phone, phoneBook, samePerson } from "./normalize.js";
+import { clean, email, fold, nameTokens, ownPart, ownProfiles, phone, phoneBook, profile, samePerson } from "./normalize.js";
 import { readOdt } from "./odt.js";
 import type { Applicant } from "./types.js";
 import { zipEntries } from "./zip.js";
@@ -15,7 +15,12 @@ const MIN_CHARS = 80;
 const MAX_CHARS = 1_000_000;
 
 export interface Unread { file: string; reason: string }
-export interface ResumeText { text: string; author?: string }
+export interface ResumeText {
+  text: string;
+  author?: string;
+  /** Addresses behind the text, such as the one behind the word "LinkedIn". */
+  links?: string[];
+}
 /** A resume file, on disk or dropped on a web page. */
 export interface Source { file: string; size: number; bytes(): Promise<Uint8Array> }
 export type PdfReader = (data: Uint8Array) => Promise<ResumeText>;
@@ -142,9 +147,9 @@ export function guessName(file: string, text: string, mail = ""): { name: string
   return { name, sure: false };
 }
 
-/** The applicant's own details, which come before any references. */
+/** The applicant's own details. */
 export function contactDetails(text: string): Pick<Applicant, "email" | "phone"> {
-  const own = text.slice(0, 60_000).split(/^[ \t]*(?:professional |personal )?references?[ \t:]*$/im)[0]!;
+  const own = ownPart(text);
   const mail = own.match(/[^\s<>,;:|()@]{1,64}@[^\s<>,;:|()@]{3,200}/)?.[0];
   // Narrow columns can break a number over two lines
   return { email: email(mail) ? mail : undefined, phone: findPhone(own) ?? findPhone(own.replace(/\s+/g, " ")) };
@@ -177,9 +182,9 @@ export async function readResumes(sources: Source[], readPdf: PdfReader, progres
     // Cover letters name the employer's contact details, which everyone shares
     if (/cover[\s_-]*letter/i.test(baseName(file))) { unread.push({ file, reason: "cover letters are skipped" }); continue; }
     try {
-      const { text, author } = await readDocument(source, readPdf);
+      const found = await readDocument(source, readPdf), { text, author } = found;
       const contact = contactDetails(text), { name, sure } = guessName(file, text, contact.email);
-      const person: Applicant = { id: file, name, ...contact, resume: text, resumeAuthor: author };
+      const person: Applicant = { id: file, name, ...contact, resume: text, resumeAuthor: author, profiles: ownProfiles(text, name, found.links) };
       people.push(person);
       if (!sure) unsure.add(person);
     } catch (error) {
@@ -188,7 +193,7 @@ export async function readResumes(sources: Source[], readPdf: PdfReader, progres
   }
   // Two files with one email are often one person. A guessed name must not turn them into two.
   const uses = new Map<string, number>();
-  const contacts = (p: Applicant) => [email(p.email), phone(p.phone)].filter((v) => v !== null);
+  const contacts = (p: Applicant) => [email(p.email), phone(p.phone), ...(p.profiles ?? []).map(profile)].filter((v) => v !== null);
   for (const p of people) for (const v of contacts(p)) uses.set(v, (uses.get(v) ?? 0) + 1);
   for (const p of unsure) if (contacts(p).some((v) => uses.get(v)! > 1)) p.name = "";
   return { people, unread };
@@ -201,9 +206,10 @@ export async function fillResumes(people: Row[], find: (file: string) => Source,
     const file = person.resumeFile?.trim();
     if (!file || person.resume) continue;
     try {
-      const { text, author } = await readDocument(find(file), readPdf);
-      person.resume = text;
-      person.resumeAuthor ??= author;
+      const found = await readDocument(find(file), readPdf);
+      person.resume = found.text;
+      person.resumeAuthor ??= found.author;
+      person.profiles ??= ownProfiles(found.text, person.name, found.links);
     } catch (error) {
       unread.push({ file, reason: (error as Error).message });
     }
@@ -234,7 +240,7 @@ export async function matchResumes(people: Row[], sources: Source[], readPdf: Pd
     const owners = named.length > 1 && !named.every((p) => samePerson(p.name, named[0]!.name) === "yes") ? [] : named;
     const open = owners.filter((p) => !p.resume);
     if (open.length) {
-      for (const p of open) { p.resume = text; p.resumeAuthor ??= r.resumeAuthor; }
+      for (const p of open) { p.resume = text; p.resumeAuthor ??= r.resumeAuthor; p.profiles ??= r.profiles; }
       matched++;
     } else unread.push({ file: r.id, reason: owners.length ? "its applicant already has another resume" : found.length ? "several applicants share its email or phone" : "nobody in the spreadsheet has its email or phone" });
   }

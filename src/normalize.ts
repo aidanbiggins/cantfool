@@ -201,6 +201,55 @@ export function reference(input: string): string | null {
   return tokens.length >= 2 ? tokens.join(" ") : null;
 }
 
+/** Pages of a site itself. */
+const SITE_PAGE = new Set("about account apps blog collections contact customer-stories dashboard enterprise events explore features groups help join login marketplace new notifications orgs pricing readme search security settings signup site sponsors team topics trending users".split(" "));
+/** What templates have in place of a name, such as "your-name" or "firstname-lastname". */
+const FILLER = /username|firstname|lastname|profile|linkedin|github|gitlab|handle|sample|example|first|last|full|your|user|name|john|jane|smith|test|here|link|url|doe|my|id|x|[-_.\d]/g;
+/** The example people in popular resume templates. Some applicants change the text and forget the address behind it. */
+const TEMPLATE_PEOPLE = new Set("jake jdoe posquit0 sb2nov billryan billryan8 mmayer marissamayer moderncv".split(" "));
+const isPlaceholder = (slug: string) => slug.replace(FILLER, "") === "";
+const PROFILE = /(?<![\w@.-])(?:https?:\/\/)?(?:www\.|[a-z]{2}\.)?(linkedin\.com\/in|github\.com|gitlab\.com)\/([^\s/?#|,;()<>"'\]]{1,200})([^\s|,;()<>"'\]]{0,300})/gi;
+
+/** Links to a person's page. A link to a project is left out, because a whole team shares it. */
+function* profileLinks(text: string): Generator<string> {
+  for (const [, site, raw, rest] of text.matchAll(PROFILE)) {
+    let slug = raw!;
+    try { slug = decodeURIComponent(slug); } catch { /* use it as it is */ }
+    slug = slug.normalize("NFC").toLowerCase().replace(/[.:…]+$/, "");
+    const host = site!.toLowerCase();
+    // A link that ends in "-" continues on the next line, and its first half can fit several people
+    if (slug.length < 3 || slug.endsWith("-") || SITE_PAGE.has(slug) || TEMPLATE_PEOPLE.has(slug) || isPlaceholder(slug)) continue;
+    if (!host.startsWith("linkedin") && !/^\/?(?:[?#.].*)?$/.test(rest!)) continue;
+    yield `${host}/${slug}`;
+  }
+}
+export const profile = (raw: string | undefined): string | null => profileLinks(limit(raw ?? "")).next().value ?? null;
+
+/** Does a profile link spell out this name? */
+export const spells = (link: string, name: string): boolean => {
+  const tokens = nameTokens(name).filter((t) => t.length > 1), slug = fold(link.slice(link.lastIndexOf("/") + 1));
+  return tokens.length > 1 && tokens.every((t) => slug.includes(t));
+};
+
+/** What comes before any references is about the applicant. */
+export const ownPart = (text: string) => text.slice(0, 60_000).split(/^[ \t]*(?:professional |personal )?references?[ \t:]*$/im)[0]!;
+
+/**
+ * The applicant's own page on each site: the one with their name in it, or else the first.
+ * `hidden` are addresses behind words. Nobody knows where in the resume they were, so when
+ * it lists references, a hidden address may be theirs and needs the applicant's name in it.
+ */
+export function ownProfiles(text: string, name: string, hidden: string[] = []): string[] {
+  const own = ownPart(text), sites = new Map<string, string>();
+  const listsReferences = own.length < Math.min(text.length, 60_000);
+  const links = [...profileLinks(own.replace(/\p{Cf}/gu, "")), ...[...profileLinks(hidden.join("\n"))].filter((l) => !listsReferences || spells(l, name))];
+  for (const link of links) {
+    const site = link.slice(0, link.lastIndexOf("/")), first = sites.get(site);
+    if (!first || (!spells(first, name) && spells(link, name))) sites.set(site, link);
+  }
+  return [...sites.values()];
+}
+
 /** Remove control and bidirectional characters: input is untrusted and gets printed. */
 export function clean(text: string): string {
   return text.replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -212,6 +261,7 @@ export function mask(kind: string, value: string): string {
     return clean(`${local.slice(0, 2)}…@${domain}`);
   }
   if (/^\d{7,15}$/.test(value)) return `…${value.slice(-4)}`;
+  if (kind === "profile") return clean(value.replace(/[^/]+$/, (slug) => `${[...slug].slice(0, 2).join("")}…`));
   if (kind === "device") return clean(`${value.slice(0, 4)}…`);
   if (kind === "ip") return value.includes(":") ? value : value.replace(/\.\d+$/, ".x");
   return clean(value);

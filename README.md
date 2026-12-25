@@ -34,7 +34,7 @@ The terminal version needs [Node.js](https://nodejs.org) 22.13 or newer.
 npx cantfool scan /path/to/resumes --html report.html
 ```
 
-It reads PDF, Word (`.docx`), `.odt` and text files, also inside a `.zip` file, takes each person's name, email and phone from their resume, and compares everyone.
+It reads PDF, Word (`.docx`), `.odt` and text files, also inside a `.zip` file, takes each person's name, email, phone and LinkedIn or GitHub page from their resume, and compares everyone.
 
 If your hiring system gave you a `.zip` file, scan it as it is: `npx cantfool scan resumes.zip`. Nothing is unpacked to your disk.
 
@@ -59,6 +59,7 @@ Excel (`.xlsx`), CSV, a JSON array or JSON lines. From an Excel file, it reads t
 | `email`, `phone` | |
 | `resume`, or `resume file` | The resume as plain text, or a file next to the spreadsheet |
 | `resume author` | The author field of the file |
+| `linkedin`, `github` | Address of their page |
 | `ip`, `device` | From your application form |
 | `references` | Emails, phones or names, separated by `;` |
 
@@ -112,20 +113,22 @@ There is no model and no hidden score. Shared evidence is worth points:
 | Same network | 1 | Device and network |
 | At least half of the resume's lines match | 3 | Resume |
 | At least 35% of the lines match | 2 | Resume |
+| Same LinkedIn, GitHub or GitLab page | 3 | Resume |
 | Same resume author, not the applicant | 1 | Resume |
 | Each shared reference, up to two | 1 | References |
 
 1. Each family counts once, at its highest value. A shared laptop implies a shared network, so that's one fact, not two.
 2. Three points link two applicants. Linked applicants form a group.
 3. A member has **strong** evidence when at least two families, worth four points or more, tie them to the group, and one of them is contact details or a device or network. Anything less is **limited**: worth a question, not a finding.
-4. One home or one office explains a shared phone, network and resume author. So strong evidence also needs a copied resume, a shared reference, or the same three or more people sharing both a phone or email and a device.
+4. One home or one office explains a shared phone, network and resume author. So strong evidence also needs a copied resume, a shared reference, a shared profile link together with a device, or the same three or more people sharing both a phone or email and a device.
 
 Other rules protect people who did nothing wrong:
 
+- A profile link counts as part of the resume, because whoever copies a resume copies its links. Links to a project, placeholders like `linkedin.com/in/your-name`, links under a References heading and a resume writer's own page are left out.
 - Networks, resume authors and references shared by more than ten people are ignored.
 - Three similar lines are not a copied resume, unless the whole text is the same. In real resumes, strangers often share that many.
 - Wording that appears in many resumes, such as a template, loses weight.
-- Up to three people who seem to have the same family name are treated as relatives when they share a phone or laptop, unless they also share a resume.
+- Up to three people who seem to have the same family name are treated as relatives when they share a phone or laptop, unless they also share a resume or a profile link.
 - One person applying twice is one person, also when they write "Sam" once and "Samuel, MBA" the next time. Names are compared in any script.
 - When a ring copies a stranger's resume, the stranger stays in the limited tier, also when they share a laptop with someone at home. If they share a network or a reference with the ring too, they can end up strong.
 
@@ -133,15 +136,15 @@ All of it is in [`src/detect.ts`](src/detect.ts).
 
 ## How well it works
 
-Tested on 9,400 invented applicants, 1,280 of them in rings, using random seeds that weren't used for tuning:
+Tested on 9,767 invented applicants, 1,367 of them in rings, using random seeds that weren't used for tuning:
 
 | What counts as flagged | Precision | Recall |
 |---|---|---|
-| **Strong evidence** | 87% | 58% |
-| Strong or limited evidence | 75% | 89% |
-| Baseline: same email, phone or device | 68% | 78% |
+| **Strong evidence** | 87% | 55% |
+| Strong or limited evidence | 73% | 90% |
+| Baseline: same email, phone or device | 68% | 73% |
 
-In plain terms: of the people marked strong, 13% were innocent, and 42% of ring members weren't marked strong.
+In plain terms: of the people marked strong, 13% were innocent, and 45% of ring members weren't marked strong.
 
 - **It misses careful operators.** With new devices, new phones and freshly written resumes, there's nothing to find.
 - **It wrongly flags a staffing agency that applies for everyone from one laptop**, until you add the agency with `--ignore`. That looks exactly like a ring.
@@ -153,6 +156,8 @@ These numbers come from scenarios written for this project, so they show how the
 Invented resumes are tidier than real ones, so the resume comparison was also run on 10,000 real, anonymized CVs from the [Djinni Recruitment Dataset](https://huggingface.co/datasets/lang-uk/recruitment-dataset-candidate-profiles-english) (MIT license, [paper](https://aclanthology.org/2024.unlp-1.2/)). They weren't used to choose the rules.
 
 It connected 46 of them, in 22 small groups, all as limited evidence. The matching lines we looked at were nearly all word-for-word copies, so these are probably people with two profiles or people who copied. The dataset doesn't say which. It has no phones, devices or networks, so this only tests resumes.
+
+That was before profile links counted. With them, 10,000 other CVs from the same dataset gave exactly the same groups as without. Of all 210,250 CVs, 199 have a profile link that can be used, and no two of those share one.
 
 ### What has and hasn't been tested
 

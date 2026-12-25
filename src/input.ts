@@ -39,6 +39,7 @@ const COLUMNS: Record<string, string[]> = {
   resumeAuthor: ["resumeauthor", "author", "pdfauthor"],
   ip: ["ip", "ipaddress", "clientip", "sourceip"],
   device: ["device", "deviceid", "devicefingerprint", "fingerprint", "visitorid"],
+  profiles: ["linkedin", "linkedinurl", "linkedinprofile", "linkedinprofileurl", "linkedinlink", "github", "githuburl", "githubprofile", "githubprofileurl", "githublink", "gitlab", "gitlaburl", "profiles", "socialprofiles"],
   references: ["references", "reference", "referencecontacts"],
 };
 const columnKey = (header: string) => header.toLowerCase().replace(/[^a-z]/g, "");
@@ -65,12 +66,14 @@ function toApplicant(row: Fields): Row {
   const first = text("first") ?? (whole && last && !/\s/.test(whole.trim()) && !whole.includes(last) ? whole : undefined);
   const name = whole && whole !== first ? whole : [first, last].filter(Boolean).join(" ");
   const refs = all("references").flatMap((v) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[;|\n]/) : [v])).map(referenceText).filter(Boolean);
+  const profiles = all("profiles").flat().filter((v) => typeof v === "string") as string[];
   return {
     id: text("id") ?? "", name, surname: last,
     email: text("email"), phone: text("phone"), resume: text("resume"), resumeAuthor: text("resumeAuthor"),
     ip: text("ip"), device: text("device"),
     ...(text("resumeFile") ? { resumeFile: text("resumeFile") } : {}),
     references: refs.length ? refs : undefined,
+    ...(profiles.length ? { profiles } : {}),
   };
 }
 

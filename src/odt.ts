@@ -10,10 +10,11 @@ export async function readOdt(data: Uint8Array): Promise<ResumeText> {
   const read = async (name: string) => new TextDecoder().decode((await parts.get(name)?.read(MAX_TEXT)) ?? new Uint8Array());
   // Contact details are often in the page header, which is stored with the styles
   const styles = await read("styles.xml"), from = styles.indexOf("<office:master-styles");
-  const text = (from < 0 ? "" : xmlText(styles.slice(from))) + xmlText(await read("content.xml"));
+  const body = await read("content.xml"), text = (from < 0 ? "" : xmlText(styles.slice(from))) + xmlText(body);
   const about = await read("meta.xml");
   const author = decode((about.match(/<meta:initial-creator>([^<]{1,300})</) ?? about.match(/<dc:creator>([^<]{1,300})</))?.[1] ?? "").trim();
-  return { text, author: author || undefined };
+  const links = [...body.matchAll(/<text:a\b[^>]*?\bxlink:href="([^"]{1,500})"/g)].map((m) => decode(m[1]!));
+  return { text, author: author || undefined, links };
 }
 
 /** Comments, deleted text and descriptions of pictures are not on the page. */

@@ -2,7 +2,7 @@ import type { Evidence, Family, Group, Member, Result } from "./types.js";
 
 const LABEL: Record<Evidence["kind"], string> = {
   email: "Same email", phone: "Same phone", device: "Same device", ip: "Same network",
-  resume: "Matching resumes", author: "Same resume author", reference: "Same reference",
+  resume: "Matching resumes", author: "Same resume author", profile: "Same online profile", reference: "Same reference",
 };
 export const label = (e: Evidence) => LABEL[e.kind];
 
@@ -36,7 +36,7 @@ export function difference(a: string, b: string): [Piece[], Piece[]] {
 }
 export interface Piece { text: string; differs: boolean }
 
-const COLUMN: Record<string, string> = { author: "resume author", ip: "IP address" };
+const COLUMN: Record<string, string> = { author: "resume author", profile: "LinkedIn or GitHub profile", ip: "IP address" };
 
 /** Checks that could not run on this input. Silence would read as "nothing found". */
 export function notChecked(r: Result): string {

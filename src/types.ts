@@ -15,9 +15,11 @@ export interface Applicant {
   device?: string;
   /** Emails, phone numbers or names of references. */
   references?: string[];
+  /** Links to their own LinkedIn, GitHub or GitLab page. Without this, they are looked up in the resume. */
+  profiles?: string[];
 }
 
-export type EvidenceKind = "email" | "phone" | "device" | "ip" | "resume" | "author" | "reference";
+export type EvidenceKind = "email" | "phone" | "device" | "ip" | "resume" | "author" | "profile" | "reference";
 
 /**
  * Evidence kinds that tend to go together count once. Two people on one laptop
@@ -32,6 +34,8 @@ export const FAMILY: Record<EvidenceKind, Family> = {
   ip: "connection",
   resume: "document",
   author: "document",
+  // The link is in the resume, so whoever copies a resume copies it too. That is one fact, not two.
+  profile: "document",
   reference: "reference",
 };
 

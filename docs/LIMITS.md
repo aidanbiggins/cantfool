@@ -20,11 +20,13 @@ cantfool finds connections between applications. It can't tell you what a connec
 
 | Situation | What happens |
 |---|---|
-| Staffing agency submits several people | Limited. Strong if it applies for all of them from one device. Add the agency with `--ignore` |
+| Staffing agency submits several people | Limited, also when its recruiter's LinkedIn page is on every resume. Strong if it applies for all of them from one device. Add the agency with `--ignore` |
 | Partners or housemates with different surnames | Limited. Two people working together with fresh resumes look the same, so they are limited too |
 | Three or more housemates with different surnames who share a phone and a device | Strong. So are four or more relatives |
 | Partners or housemates who also name the same reference | Strong |
 | One person who applied under two names, for example before and after a marriage | Limited or strong, like two people |
+| Clients of a resume writer who leaves a link to their own page in each resume | Not flagged if the file names the writer as author. Otherwise limited |
+| Someone whose old and new name are both on applications with one LinkedIn page | Limited. Strong if they also share a device |
 | Shared computer in a library or shelter | Limited. Strong for people who also name the same reference, such as one caseworker |
 | Classmates with the same project | Usually not flagged. Occasionally strong if they also share a network or two references |
 | Someone whose resume was stolen | Usually limited, inside a strong group. Strong if they also share a network or a reference with that group. They are a victim, not a member |

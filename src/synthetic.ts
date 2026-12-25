@@ -104,6 +104,7 @@ export class World {
     const parts = name.normalize("NFD").replace(/[^A-Za-z ]/g, "").toLowerCase().trim().split(/\s+/).filter(Boolean);
     return `${parts.join(this.r.pick([".", "", "_"])) || "applicant"}${this.r.int(1, 9999)}@example.com`;
   }
+  handle(): string { return `${this.name().replace(" ", "").toLowerCase()}${this.r.int(10, 9999)}`; }
   ref(): string { return this.email(this.name()); }
 
   add(scenario: string, ring: string | null, given: Partial<Applicant> & { cv?: Cv; extra?: string } = {}): Labelled {
@@ -158,6 +159,10 @@ export const RINGS: Record<string, { note: string; make: (g: World) => void }> =
   "Careful operator": {
     note: "Everything is new except one shared reference",
     make: (g) => { const id = g.ring(), ref = g.ref(); times(g.r.int(3, 5), () => g.add("Careful operator", id, { references: [ref, g.ref()] })); },
+  },
+  "Reused online profile": {
+    note: "Everything is new, and every resume links to the same GitHub page",
+    make: (g) => { const id = g.ring(), extra = `github.com/${g.handle()}`; times(g.r.int(3, 6), () => g.add("Reused online profile", id, { extra })); },
   },
 };
 
@@ -236,6 +241,14 @@ export const INNOCENT: Record<string, { note: string; make: (g: World) => void }
   "Relatives with credentials": {
     note: "Same surname, laptop and phone; one writes a degree after the name",
     make: (g) => { const s = g.r.pick(LAST), device = g.device(), phone = g.phone(); for (const name of [`${g.name(s)}, MBA`, g.name(s)]) g.add("Relatives with credentials", null, { name, device, phone }); },
+  },
+  "Class project link": {
+    note: "Eight classmates who link to the same GitHub project, and one of them also to their own page",
+    make: (g) => { const owner = g.handle(); times(8, (i) => g.add("Class project link", null, { extra: `https://github.com/${owner}/final-project${i ? "" : ` https://github.com/${owner}`}` })); },
+  },
+  "Resume writer's link": {
+    note: "Six clients of one writer, whose LinkedIn page is in each resume. Half of the files also name the writer as author",
+    make: (g) => { const writer = g.name(), extra = `Resume by https://www.linkedin.com/in/${writer.toLowerCase().replace(" ", "-")}`; times(6, (i) => g.add("Resume writer's link", null, { extra, resumeAuthor: i % 2 ? writer : "Microsoft Office User" })); },
   },
   "Names in other scripts": {
     note: "Chinese, Cyrillic, Arabic, Hindi, Korean and Japanese names",

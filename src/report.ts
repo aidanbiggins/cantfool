@@ -34,7 +34,7 @@ function groupText(g: Group, c: ReturnType<typeof paint>): string {
   });
   if (g.evidence.length > 10) out.push(c(2, `  … and ${g.evidence.length - 10} more pieces of evidence`));
   const reasons = g.strength === "limited" ? [...new Set(g.members.map((m) => m.reason))] : [];
-  if (reasons.length) out.push("", `  ${wrap(`Only limited, because ${reasons.join("; or ")}.`, 88, "  ")}`);
+  if (reasons.length) out.push("", `  ${wrap(`Limited: ${reasons.join("; or ")}.`, 88, "  ")}`);
   out.push("", `  Rule out first:`, ...g.consider.map((x) => `  - ${wrap(x, 88, "    ")}`), "");
   return out.join("\n");
 }

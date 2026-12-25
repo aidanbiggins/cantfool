@@ -19,7 +19,7 @@ import {
  *     office shares. Otherwise "limited".
  */
 export const POINTS: Record<EvidenceKind, number> = {
-  email: 3, phone: 3, device: 3, resume: 3, ip: 1, author: 1, reference: 1,
+  email: 3, phone: 3, device: 3, resume: 3, profile: 3, ip: 1, author: 1, reference: 1,
 };
 export const LINK = 3;
 export const STRONG = 4;
@@ -72,7 +72,7 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   const ignored = new Set<string>();
   for (const raw of options.ignore ?? []) {
     const value = raw.trim().toLowerCase().replace(/^@/, "");
-    for (const v of [value, norm.email(value), norm.phone(value), norm.ip(value), norm.author(value)]) if (v) ignored.add(v);
+    for (const v of [value, norm.email(value), norm.phone(value), norm.ip(value), norm.author(value), norm.profile(value)]) if (v) ignored.add(v);
   }
   const phoneOf = norm.phoneBook([...applicants.map((a) => a.phone), ...(options.ignore ?? [])]);
   for (const raw of options.ignore ?? []) {
@@ -89,6 +89,7 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     ip: keep(norm.ip(a.ip)),
     author: keep(norm.author(a.resumeAuthor)),
     references: [...new Set((a.references ?? []).map((r) => keep(norm.reference(r))).filter((r): r is string => !!r))],
+    profiles: profilesOf(a).map(keep).filter((p): p is string => !!p),
     lines: a.resume ? readResume(a.resume, a.name) : null,
   }));
 
@@ -108,6 +109,7 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   collect("author", (i) => [
     norm.samePerson(applicants[i]!.resumeAuthor ?? "", applicants[i]!.name) === "yes" ? null : fields[i]!.author,
   ]);
+  collect("profile", (i) => fields[i]!.profiles);
   collect("reference", (i) => fields[i]!.references);
   const copies = findCopies(fields.map((f) => f.lines), PARTLY_COPIED);
 
@@ -135,10 +137,10 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
   const isSame = (a: number, b: number) => person[a] === person[b];
   const headcount = (who: number[]) => new Set(who.map((i) => person[i])).size;
 
-  // One email or phone under names that can't be compared may be one person
+  // One email, phone or profile under names that can't be compared may be one person
   const maybeSame = (a: number, b: number) => {
     const x = fields[a]!, y = fields[b]!;
-    return ((x.email !== null && x.email === y.email) || (x.phone !== null && x.phone === y.phone)) &&
+    return ((x.email !== null && x.email === y.email) || (x.phone !== null && x.phone === y.phone) || x.profiles.some((p) => y.profiles.includes(p))) &&
       norm.samePerson(applicants[a]!.name, applicants[b]!.name) === "unknown";
   };
   // 李明 and Li Ming with one email or phone probably are
@@ -164,7 +166,7 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     for (let x = 0; x < anchors; x++) {
       for (let y = x + 1; y < who.length; y++) {
         const a = who[x]!, b = who[y]!;
-        if (isSame(a, b) || twoScripts(a, b) || (FAMILY[kind] === "contact" && maybeSame(a, b))) continue;
+        if (isSame(a, b) || twoScripts(a, b) || ((FAMILY[kind] === "contact" || kind === "profile") && maybeSame(a, b))) continue;
         add(a, b, { points: evidence.points, evidence });
       }
     }
@@ -218,7 +220,10 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     // It takes something more: copied text, a shared reference, or the same three
     // or more people sharing both contact details and a device.
     const both = ties.filter((t) => t.items.some(({ evidence: e }) => e.kind === "device") && t.items.some(({ evidence: e }) => FAMILY[e.kind] === "contact"));
-    const more = headcount(both.map((t) => t.other)) >= 2 || items.some(({ evidence: e }) => e.kind === "resume" || e.kind === "reference");
+    // An agency can put its phone number and its recruiter's page on every resume, so a
+    // shared page only counts here together with a device.
+    const has = (...kinds: EvidenceKind[]) => items.some(({ evidence: e }) => kinds.includes(e.kind));
+    const more = headcount(both.map((t) => t.other)) >= 2 || has("resume", "reference") || (has("profile") && has("device"));
     if (best.size < 2) return "only one kind of evidence";
     if (total(best) < STRONG) return `${total(best)} points, and strong evidence needs ${STRONG}`;
     if (!best.has("contact") && !best.has("connection")) return "a resume and references can be copied from a stranger";
@@ -263,14 +268,21 @@ export function findGroups(applicants: Applicant[], options: Options = {}): Resu
     applicants: n, groups, repeats,
     coverage: {
       email: have((f) => f.email), phone: have((f) => f.phone), device: have((f) => f.device), ip: have((f) => f.ip),
-      resume: have((f) => f.lines && isUsable(f.lines)), author: have((f) => f.author), reference: have((f) => f.references.length),
+      resume: have((f) => f.lines && isUsable(f.lines)), author: have((f) => f.author), profile: have((f) => f.profiles.length), reference: have((f) => f.references.length),
     },
   };
 }
 
-/** Relatives share phones, laptops and networks. They do not share resumes. */
+/** Someone who writes resumes may leave a link to their own page in each. */
+function profilesOf(a: Applicant): string[] {
+  const found = a.profiles ? a.profiles.map(norm.profile) : norm.ownProfiles(a.resume ?? "", a.name);
+  const byWriter = (link: string) => norm.spells(link, a.resumeAuthor ?? "") && norm.samePerson(a.resumeAuthor!, a.name) !== "yes";
+  return [...new Set(found)].filter((link): link is string => link !== null && !byWriter(link));
+}
+
+/** Relatives share phones, laptops and networks. They do not share resumes or profile pages. */
 function isHousehold(applicants: Applicant[], who: number[], evidence: Evidence[], people: number): boolean {
-  if (people > 3 || evidence.some((e) => e.kind === "resume")) return false;
+  if (people > 3 || evidence.some((e) => e.kind === "resume" || e.kind === "profile")) return false;
   const [first, ...rest] = who.map((i) => norm.surnames(applicants[i]!.name, applicants[i]!.surname));
   return [...first!].some((name) => rest.every((names) => names.has(name)));
 }
@@ -332,7 +344,8 @@ function consider(evidence: Evidence[], size: number): string[] {
   const out: string[] = [];
   if (has("resume")) out.push("One of them may be the real author, and may not know their resume was copied.");
   if (has("author") || has("resume")) out.push("A resume writer or career program may have prepared these.");
-  if (has("email") || has("phone")) out.push("One person may have applied under two names, for example after a marriage.");
+  if (has("profile")) out.push("The profile link may belong to a resume writer, or be left over from a copied resume.");
+  if (has("email") || has("phone") || has("profile")) out.push("One person may have applied under two names, for example after a marriage.");
   if (has("email") || has("phone")) out.push("A staffing agency may have applied for them. If so, add its details with --ignore.");
   const shared = has("device") || has("ip");
   if (size <= 3 && (shared || has("phone") || has("email"))) out.push("Partners, relatives or housemates may share a phone, laptop or network.");

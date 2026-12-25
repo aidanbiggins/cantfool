@@ -16,9 +16,19 @@ export async function readDocx(data: Uint8Array): Promise<ResumeText> {
   // Contact details are often in the page header
   const pages = [...parts.keys()].filter((n) => /^word\/header\d*\.xml$/.test(n)).sort().slice(0, MAX_HEADERS).concat(body);
   const text: string[] = [];
-  for (const page of pages) text.push(xmlText(await read(page)));
+  const links: string[] = [];
+  for (const page of pages) {
+    const xml = await read(page);
+    text.push(xmlText(xml));
+    // Word keeps an address as a field in the text, or in a list next to the page
+    for (const [, url] of xml.matchAll(/\bHYPERLINK\s{1,20}(?:"|&quot;)([^"&<]{1,500})/g)) links.push(url!);
+  }
   const author = decode((await read("docProps/core.xml")).match(/<dc:creator>([^<]{1,300})</)?.[1] ?? "").trim();
-  return { text: text.join("\n"), author: author || undefined };
+  for (const page of [...pages].reverse()) {
+    const relations = await read(page.replace(/([^/]*)$/, "_rels/$1.rels"));
+    for (const [tag] of relations.slice(0, 1_000_000).matchAll(/<Relationship\b[^>]*\/hyperlink"[^>]*>/g)) links.push(decode(tag.match(/\bTarget="([^"]{1,500})"/)?.[1] ?? ""));
+  }
+  return { text: text.join("\n"), author: author || undefined, links };
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

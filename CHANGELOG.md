@@ -1,5 +1,12 @@
 # Changes
 
+## 0.4.0
+
+- **New evidence: the same LinkedIn, GitHub or GitLab page under different names.** Links are read from resumes, also when they are behind a word such as "LinkedIn", and from spreadsheet columns. It is worth three points and belongs to the resume, so on its own it stays limited, and someone whose resume was copied together with its link stays limited too.
+- One person who applied twice is also recognized by their profile page.
+- **The benchmark changed, because it has three new scenarios:** a ring that reuses one profile, classmates who link to one project, and clients of a resume writer. The new ring can only be limited, which lowers the recall of strong evidence to 55%. In the scenarios that were there before, the rules give the same results as in 0.3.0.
+- **Library:** applicants can have `profiles`, and evidence can have the kind `profile`.
+
 ## 0.3.0
 
 The scoring rules and the benchmark results are the same as in 0.2.2.
