@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.1
+
+- **Files made with `python-docx` or `docx` don't connect applicants.** Those libraries leave their own name in the author field, and many resume tools and AI assistants use them. The names were on the list to ignore, but their hyphens kept them from matching.
+
 ## 0.5.0
 
 - **Exports from hiring systems.** cantfool knows the headings that Greenhouse, Lever, Ashby, Workable and LinkedIn Talent Hub document, and form questions such as "What is your full name?". It finds the headings below a title.

@@ -196,8 +196,9 @@ export function device(raw: string | undefined): string | null {
   return isJunk(value) || NOT_A_DEVICE.test(value.slice(0, 100)) || value.length < 4 || /^[0\W_]+$/.test(value) ? null : value;
 }
 
+/** What software leaves in the author field. nameTokens turns "python-docx" into "python docx" and drops digits. */
 const DEFAULT_AUTHORS =
-  /^(microsoft( office| word)?( user)?|adobe( acrobat)?|wps( office)?|template|desktop|laptop|office user|user\d*|admin(istrator)?|owner|author|canva|python-docx|libreoffice|openoffice|apache poi|un-named|windows user|pc|home|hp|dell|lenovo|acer|asus|resume|cv)$/;
+  /^(microsoft( office| word)?( user)?|adobe( acrobat)?|wps( office)?|template|desktop|laptop|office user|user|admin(istrator)?|owner|author|canva|python docx|docx|docx js|docx j|google docs|reportlab|openpyxl|pandoc|chatgpt|openai|anthropic|claude ai|anonymous|root|libreoffice|openoffice|apache poi|un ?named|windows user|pc|home|hp|dell|lenovo|acer|asus|resume|cv)$/;
 
 export function author(raw: string | undefined): string | null {
   const value = nameTokens(raw ?? "").join(" ");

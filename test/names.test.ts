@@ -38,5 +38,5 @@ it("a credential does not hide a family name", () => {
 
 it("a person's own name in the resume file is not a shared author", () => {
   assert.equal(samePerson("VANCE,SAMUEL", "Sam Vance"), "yes");
-  for (const software of ["Microsoft Word", "Adobe Acrobat", "WPS Office"]) assert.equal(author(software), null, software);
+  for (const software of ["Microsoft Word", "Adobe Acrobat", "WPS Office", "python-docx", "Un-named", "docx4j", "user1"]) assert.equal(author(software), null, software);
 });
