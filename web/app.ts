@@ -1,3 +1,4 @@
+import { peopleIn } from "../src/explain.js";
 import { renderBody, renderHtml, trace } from "../src/html.js";
 import { readTableFile } from "../src/input.js";
 import { clean } from "../src/normalize.js";
@@ -7,6 +8,7 @@ import { redact, renderCsv } from "../src/share.js";
 import { demoPopulation } from "../src/synthetic.js";
 import type { Applicant, Result } from "../src/types.js";
 import type { Answer } from "./compare.js";
+import { reveal, type Showing } from "./reveal.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TIMEOUT_MS = 20_000;
@@ -57,6 +59,7 @@ async function show(notes: string[]): Promise<void> {
   say(`Comparing ${people.length} applicants…`);
   await report();
   $("notes").replaceChildren(...notes.map((text) => Object.assign(document.createElement("div"), { textContent: text })));
+  intro?.stop();
   $("start").hidden = true;
   $("result").hidden = false;
   say("");
@@ -65,6 +68,8 @@ async function show(notes: string[]): Promise<void> {
   const heading = $("report").querySelector("h1")!;
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
+  const strong = result.groups.filter((g) => g.strength === "strong"), shown = strong.length ? strong : result.groups;
+  reveal($("report"), peopleIn(result), { connected: new Set(shown.flatMap((g) => g.members.map((m) => m.person))).size })?.begin();
 }
 
 type Dropped = { file: File; path: string };
@@ -181,3 +186,25 @@ $("save").addEventListener("click", () => save(renderHtml(result, note), "text/h
 $("save-csv").addEventListener("click", () => save(renderCsv(result), "text/csv", "cantfool-groups.csv"));
 $("save-redacted").addEventListener("click", () => save(renderHtml(redact(result), "Names, contact details and resume text were left out."), "text/html", "cantfool-report-without-names.html"));
 trace($("start"));
+
+/** The example on the first screen, once it can be seen. */
+const figure = $("start").querySelector("figure")!;
+let intro: Showing | null = null;
+function play(again = false): void {
+  $("replay").hidden = true;
+  intro = reveal(figure, Number(figure.dataset.people), { over: figure, done: () => {
+    $("replay").hidden = false;
+    // The button was gone for a moment, and a keyboard would have lost its place
+    if (again) $("replay").focus({ preventScroll: true });
+  } });
+}
+play();
+if (intro) {
+  const seen = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    seen.disconnect();
+    intro?.begin();
+  }, { threshold: 0.5 });
+  seen.observe(figure);
+}
+$("replay").addEventListener("click", () => { play(true); intro?.begin(); });

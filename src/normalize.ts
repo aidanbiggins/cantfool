@@ -198,9 +198,13 @@ export function device(raw: string | undefined): string | null {
 
 /** What software leaves in the author field. nameTokens turns "python-docx" into "python docx" and drops digits. */
 const DEFAULT_AUTHORS =
-  /^(microsoft( office| word)?( user)?|adobe( acrobat)?|wps( office)?|template|desktop|laptop|office user|user|admin(istrator)?|owner|author|canva|python docx|docx|docx js|docx j|google docs|reportlab|openpyxl|pandoc|chatgpt|openai|anthropic|claude ai|anonymous|root|libreoffice|openoffice|apache poi|un ?named|windows user|pc|home|hp|dell|lenovo|acer|asus|resume|cv)$/;
+  /^(microsoft( office| word)?( user)?|adobe( acrobat)?|wps( office)?|template|desktop|laptop|office user|user|admin(istrator)?|owner|author|canva|python docx|docx|docx ?js|docx j|google docs|reportlab|openpyxl|pandoc|chatgpt|openai|anthropic|claude ai|anonymous|root|libreoffice|openoffice|apache poi|un ?named|windows user|pc|home|hp|dell|lenovo|acer|asus|resume|cv)$/;
+
+/** Some software puts a random number there instead: 3f2504e0-4f89-11d3-9a0c-0305e82c3301 */
+const RANDOM_ID = /^\s*\{?[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}\}?\s*$/i;
 
 export function author(raw: string | undefined): string | null {
+  if (RANDOM_ID.test(raw ?? "")) return null;
   const value = nameTokens(raw ?? "").join(" ");
   return isJunk(value) || value.length < 3 || DEFAULT_AUTHORS.test(value) ? null : value;
 }

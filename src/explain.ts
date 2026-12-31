@@ -50,9 +50,12 @@ export const headcount = (g: Group, ids: string[] = g.members.map((m) => m.id)):
   return new Set(g.members.filter((m) => who.has(m.id)).map((m) => m.person)).size;
 };
 
+/** Someone who applied three times is one person. */
+export const peopleIn = (r: Result): number => r.applicants - r.repeats.reduce((sum, p) => sum + p.applicants.length - 1, 0);
+
 /** "3 applicants", or "3 applicants (12 applications)" when some applied more than once. */
 export const counted = (r: Result): string => {
-  const people = r.applicants - r.repeats.reduce((sum, p) => sum + p.applicants.length - 1, 0);
+  const people = peopleIn(r);
   return `${people} applicant${people === 1 ? "" : "s"}${people < r.applicants ? ` (${r.applicants} applications)` : ""}`;
 };
 

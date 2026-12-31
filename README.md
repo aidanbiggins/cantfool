@@ -14,7 +14,9 @@ Or from a terminal:
 npx cantfool demo
 ```
 
-![Six applicants on the left, linked by lines to the resume, devices, phone and reference they share](docs/evidence-graph.png)
+![85 applicants as dots. Lines appear between the ones who share a resume, a device, a phone or a reference, and six people come together into a graph](web/reveal.gif)
+
+Every line is something two or more of them share. Click one to see what is behind it.
 
 When resumes match, it puts the matching lines next to each other, so you can judge for yourself:
 
@@ -22,7 +24,7 @@ When resumes match, it puts the matching lines next to each other, so you can ju
 
 **Use at your own risk.** This is a published side project, not a product. There is no support and no promise of updates.
 
-The demo hides six connected applicants among 80 others, some of whom look guilty and aren't: relatives on one laptop, clients of one resume coach, strangers at a library computer. Everyone in it is invented.
+The demo hides six connected applicants among 79 others, some of whom look guilty and aren't: relatives on one laptop, clients of one resume coach, strangers at a library computer. Everyone in it is invented.
 
 The terminal version needs [Node.js](https://nodejs.org) 22.13 or newer.
 

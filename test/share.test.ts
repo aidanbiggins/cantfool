@@ -95,6 +95,12 @@ describe("the comparison of resumes", () => {
     assert.ok(!html.includes("<img"));
     assert.ok(html.length < 200_000);
   });
+  it("says which rows of the graph each comparison is about, so that a line can open it", () => {
+    const r = findGroups(world().slice(0, 4)), html = renderHtml(r), rows = new Map([...html.matchAll(/data-p="(p\d+)" data-who="\d+" data-name="([^"]+)"/g)].map((m) => [m[1]!, m[2]!]));
+    const pairs = [...html.matchAll(/<details class="pair" data-of="(p\d+) (p\d+)"[^>]*><summary>(.+?) and (.+?): /g)];
+    assert.ok(rows.size === 4 && pairs.length);
+    for (const [, a, b, first, second] of pairs) assert.deepEqual([rows.get(a!), rows.get(b!)], [first, second]);
+  });
   it("puts each line under the person who wrote it", () => {
     const people = world().slice(0, 4), resume = new Map(people.map((p) => [p.id, p.resume!]));
     for (const p of findGroups(people).groups[0]!.evidence.find((e) => e.kind === "resume")!.pairs!) {

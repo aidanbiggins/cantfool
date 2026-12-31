@@ -38,5 +38,8 @@ it("a credential does not hide a family name", () => {
 
 it("a person's own name in the resume file is not a shared author", () => {
   assert.equal(samePerson("VANCE,SAMUEL", "Sam Vance"), "yes");
-  for (const software of ["Microsoft Word", "Adobe Acrobat", "WPS Office", "python-docx", "Un-named", "docx4j", "user1"]) assert.equal(author(software), null, software);
+  for (const software of ["Microsoft Word", "Adobe Acrobat", "WPS Office", "python-docx", "docx.js", "docx", "Un-named", "docx4j", "user1"]) assert.equal(author(software), null, software);
+  // A random number, also when all of it is letters
+  for (const id of ["3F2504E0-4F89-11D3-9A0C-0305E82C3301", "{3f2504e0-4f89-11d3-9a0c-0305e82c3301}", "dabefacd-abcd-abcd-abcd-abcdefabcdef"]) assert.equal(author(id), null, id);
+  assert.equal(author("Gita Nash"), "gita nash");
 });

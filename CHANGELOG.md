@@ -1,5 +1,14 @@
 # Changes
 
+## 0.6.0
+
+The scoring rules and the benchmark results are the same as in 0.5.1.
+
+- **See the group come out of the crowd.** On the web page, everyone starts as a dot. The connections that were found appear one kind at a time, and the connected people come together into the graph. It takes about four seconds, a click or a key skips it, and it doesn't play for people who prefer less motion. Only connections in the report are shown. When there is strong evidence, people with only limited evidence stay in the crowd.
+- **Click a line to see what is behind it**, on the web page and in saved reports. A line to matching resumes opens those two resumes. It works with the keyboard too.
+- **Fewer false connections by resume author.** Files made with `docx.js`, and files with a random ID as their author, don't connect applicants.
+- The example on the web page counts people, not applications: 85 instead of 86.
+
 ## 0.5.1
 
 - **Files made with `python-docx` or `docx` don't connect applicants.** Those libraries leave their own name in the author field, and many resume tools and AI assistants use them. The names were on the list to ignore, but their hyphens kept them from matching.
