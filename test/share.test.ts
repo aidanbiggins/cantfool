@@ -178,3 +178,21 @@ it("links only to files that are there", () => {
     for (const [, link] of readFileSync(page, "utf8").matchAll(/\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) assert.ok(existsSync(new URL(link!, page)), `${file}: ${link}`);
   }
 });
+
+describe("lines in the report", () => {
+  const lines = ["Cloud platforms and services such as ECS EKS EC2", "Infrastructure as code with Terraform Ansible CloudFormation Packer", "Containers and orchestration with Kubernetes Docker Helm Karpenter", "Led the move of forty services to containers", "Cut the monthly hosting bill by moving batch work"];
+  const shown = (a: string, b: string) => {
+    const people = [["Ada Vance", a], ["Paul Ruiz", b]].map(([name, last], i) => ({ id: `s${i}`, name: name!, resume: [...lines, last].join("\n") }));
+    return findGroups(people).groups[0]!.evidence.flatMap((e) => e.pairs ?? []).flatMap((p) => p.lines).find(([x]) => x.startsWith("Senior"));
+  };
+  it("keep their dates, so that different ones show", () => {
+    for (const [a, b] of [["(2015-2019)", "(2018-2023)"], ["2015 - 2019", "03.2018 - 04.2023"]] as const) {
+      const job = "Senior software engineer at Acme Corporation in Boston ";
+      assert.deepEqual(shown(job + a, job + b), [job + a, job + b]);
+    }
+  });
+  it("leave phone numbers out", () => {
+    const text = JSON.stringify(shown("Senior software engineer at Acme Corporation in Boston +1 415 555 0142", "Senior software engineer at Acme Corporation in Boston 415-555-2019"));
+    assert.ok(text.includes("Boston") && !/555/.test(text), text);
+  });
+});

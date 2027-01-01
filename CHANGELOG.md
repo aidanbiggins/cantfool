@@ -1,5 +1,11 @@
 # Changes
 
+## 0.6.1
+
+The scoring rules and the benchmark results are the same as in 0.6.0.
+
+- **Dates stay in the resume lines of the report.** A range such as "2015-2019" was left out like a phone number, so the same job with different dates looked identical. Who is connected and the benchmark results don't change.
+
 ## 0.6.0
 
 The scoring rules and the benchmark results are the same as in 0.5.1.

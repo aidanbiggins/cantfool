@@ -41,21 +41,28 @@ export interface Copy {
 
 const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 
+/** "2015-2019" has the shape of a phone number. It isn't compared, but the report must show it: the dates can be what differs. */
+const YEARS = /^(?:(?:\d{1,2}[.\s-]+){0,2}(?:19|20)\d\d(?:[.\s-]+\d{1,2}(?!\d)){0,2}[\s.()-]*)+$/;
+/** Stands for those years. No text contains it: it isn't a character */
+const YEARS_HERE = "\uFDD0";
+
 /**
  * Split a resume into statements. Short ones, such as headings, are left out.
  */
 export function readResume(text: string, name: string): Resume {
-  const resume = text.slice(0, MAX_CHARS).replace(/\p{Cf}/gu, "");
-  const wrapped = /\p{Lu}/u.test(resume) ? /([\p{Ll},])[ \t]*\r?\n[ \t]*(?=\p{Ll})/gu : /(?!)/g;
+  const resume = text.slice(0, MAX_CHARS).replace(/\p{Cf}|\uFDD0/gu, "");
+  const years: string[] = [];
+  const wrapped = /\p{Lu}/u.test(resume) ? /([\p{Ll},][ \t\uFDD0]*)\r?\n([ \t\uFDD0]*)(?=\p{Ll})/gu : /()()(?!)/g;
   const own = new Set(nameTokens(name));
   const statements = resume
-    .replace(/[^\s@]{1,64}@[^\s@]{1,200}|https?:\/\/\S+|(?:www\.|linkedin\.com|github\.com)\S*|\+?\d[\d\s().-]{7,30}\d/g, " ")
+    .replace(/[^\s@]{1,64}@[^\s@]{1,200}|https?:\/\/\S+|(?:www\.|linkedin\.com|github\.com)\S*|\+?\d[\d\s().-]{7,30}\d/g, (found) => { if (!YEARS.test(found)) return " "; years.push(found); return ` ${YEARS_HERE} `; })
     // Rejoin lines that a PDF wrapped in the middle of a sentence
-    .replace(wrapped, "$1 ")
+    .replace(wrapped, "$1 $2")
     .split(/\r?\n|[•●▪◦‣]|(?<=[.;!?])\s+|[。；！？।]/u);
   const lines = new Map<string, Line>();
   const all: string[] = [];
   for (const statement of statements) {
+    const written = statement.replace(/ ?\uFDD0 ?/g, () => years.shift()!);
     const words = (fold(statement).match(/[\p{L}\p{M}\p{N}+#]+/gu) ?? [])
       .flatMap((w) => (NO_SPACES.test(w) ? [...w] : [w]))
       .filter((w) => !own.has(w));
@@ -63,7 +70,7 @@ export function readResume(text: string, name: string): Resume {
     // Repeating a line adds nothing
     // "W O R K  E X P E R I E N C E" is one heading, not fourteen words
     if (words.filter((w) => w.length > 1 || NO_SPACES.test(w)).length < MIN_WORDS || lines.has(words.join(" "))) continue;
-    lines.set(words.join(" "), { text: clean(statement).slice(0, 300).replace(/^[-*–·]\s*/, ""), words });
+    lines.set(words.join(" "), { text: clean(written).slice(0, 300).replace(/^[-*–·]\s*/, ""), words });
   }
   return { lines: [...lines.values()], words: all };
 }
@@ -134,9 +141,12 @@ export function findCopies(all: (Resume | null)[], minOverlap: number, owner: nu
     const first = exact.get(text);
     if (first === undefined) exact.set(text, i);
     else {
-      const line = r.lines[0]?.text ?? text.slice(0, 200);
-      const own = r.lines.length ? r.lines.map((l) => l.text) : [line];
-      copies.push({ a: first, b: i, overlap: 1, matched: own.length, example: [line, line], lines: own.slice(0, MAX_SHOWN).map((l) => [l, l]) });
+      // Same words, but the years and the punctuation can differ: quote each from its own resume
+      const theirs = new Map(resumes[first]!.lines.map((l) => [l.words.join(" "), l.text]));
+      const quoted = r.lines.flatMap((l): [string, string][] => { const other = theirs.get(l.words.join(" ")); return other === undefined ? [] : [[other, l.text]]; });
+      const start = text.slice(0, 200);
+      if (quoted.length === 0) quoted.push([start, start]);
+      copies.push({ a: first, b: i, overlap: 1, matched: Math.max(1, r.lines.length), example: quoted[0]!, lines: quoted.slice(0, MAX_SHOWN) });
     }
   });
 
